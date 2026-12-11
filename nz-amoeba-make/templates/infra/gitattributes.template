@@ -10,7 +10,7 @@ Dockerfile      text eol=lf
 
 # ★ These are REQUIRED, not nice-to-have. Checked out as CRLF on a Windows clone with core.autocrlf=true:
 #     .env.example  → values copied into .env gain a trailing \r. OAUTH_ISSUER_URI becomes
-#                     "http://host:{{PORT}}\r", so the string the Resource Server verifies differs character
+#                     "http://auth.example.internal:9300\r", so the string the Resource Server verifies differs character
 #                     for character from the `iss` the Authorization Server stamps — and the app starts
 #                     perfectly while every request 401s.
 #     .dockerignore → a pattern becomes ".env\r" and can fail to match. Those patterns are the only thing

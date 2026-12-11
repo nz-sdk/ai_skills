@@ -35,7 +35,7 @@ If the coordinate is a released version already on Maven Central, skip this step
        APP, and that command would start the app instead).
      · Keep the `DB_*` sentence only when application.yml has a spring.datasource.
      · A spring.datasource on an EXISTING server (no docker database): delete the section, and open the next
-       section with this line instead — "The database is an already-running server: export `DB_HOST` /
+       section with this line instead — "The `spring.datasource` database is an already-running server: export `DB_HOST` /
        `DB_PORT` / `DB_USER` / `DB_PASSWORD` before starting (see `application.yml`). No tool runs DDL —
        apply a module's schema yourself." When that DataSource only backs the jdbc module-store, end it with
        "protean creates its module-store tables at startup." instead of the DDL sentence.

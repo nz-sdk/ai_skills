@@ -781,7 +781,8 @@ Engine:
     `docs/secrets.md` (from `container`) and `docs/ci-cd.md` (from `container + CI`) each open with a
     `GENERATOR` comment listing what to delete without MCP OAuth, without a `spring.datasource`, and below
     `full` (`[full ONLY]`: the deploy workflow, the runner kit, the GitHub Actions secrets). Follow it, then
-    read the result once as the operator would: it must not mention a file this level did not write.
+    read the result once as the operator would: it must not mention a file this level did not write (a note
+    that says one was NOT written — the "No local database" notes — is not such a mention).
   - **Two selections change sentences that carry no block marker**, in the infra files and the docs alike
     (`docker-compose.app.yml.template`, `env.example.template`, `Dockerfile.template`, `setup.sh.template`,
     `application.yml.template`, `gitattributes.template`, `ci.yml.template`, `docs/*.md`, the README):
@@ -807,7 +808,7 @@ Engine:
     reads it.
     **These rewordings stop at a run-time branch.** `setup.sh` and `ci.yml` serve both selections from one
     file, so the branch this project does not take stays as written, code and comments alike (the
-    `OAUTH_ISSUER_URI` check in `setup.sh`, the secured smokes in `ci.yml`). Reword only comments on values
+    `OAUTH_ISSUER_URI` check in `setup.sh`, the secured smokes in `ci.yml`). Reword only comments and messages on values
     that are live in this project — and the `SERVER_HOST` sentence above wherever it sits outside such a branch.
     A comment ahead of the branch, on a step this project runs, is live: `ci.yml`'s "(the pool is lazy)" above
     its vendor `case` takes the jdbc module-store wording.
@@ -1016,6 +1017,8 @@ every command byte-for-byte** — a translated or "tidied" command is one the us
   one `export <NAME>=<…>` per name — unset, Spring passes the literal `${…}` on as the secret, and `./setup.sh`
   stops on it. The README's "Run the server" says the same.
 - `./gradlew test` again after any change — the suite step 10 just ran (and its result, in one line).
+- `git update-index --chmod=+x gradlew setup.sh` before the first commit, at every level — a mode bit
+  `.gitattributes` cannot fix (step 9).
 - **(step 6 ≥ `container`) the container path**, printed as its own short block:
   ```
   cp .env.example .env          # fill in the required values — OAUTH_ISSUER_URI has no default
@@ -1030,8 +1033,8 @@ every command byte-for-byte** — a translated or "tidied" command is one the us
   jdbc module-store, where the modules are in the database and `down -v` on the database's compose file is
   what loses them.
 - **(step 6 = `full`) what a human must do before CI can work** — this is setup, not verification, so print it
-  as a checklist rather than as commands to paste blindly: `git update-index --chmod=+x gradlew setup.sh`;
-  register the runner (`cd .github/runner && cp .env.example .env && docker compose up -d`); add the Actions
+  as a checklist rather than as commands to paste blindly: register the runner
+  (`cd .github/runner && cp .env.example .env && docker compose up -d`); add the Actions
   Secrets/Variables from `docs/secrets.md`, `DEPLOY_RUNNER_NAME` included; and add the `deploy-host` label to
   exactly one runner **in the GitHub UI** — labels are fixed at registration time, so editing the compose file
   afterwards changes nothing. With a docker provisioning DB, also: on the deploy host, start it once from a

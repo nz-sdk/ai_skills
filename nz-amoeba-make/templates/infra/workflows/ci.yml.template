@@ -152,7 +152,7 @@ jobs:
       #   Read only when SECURED_MCP is 'true': an unsecured sample passes no issuer and skips those smokes.
       EXPECTED_ISSUER: http://as.invalid:9300
       # ★ GENERATOR: fill the two values below. Do not prune this file by hand — its steps branch on them at run
-      #   time, so the branch a project does not take stays as written. Delete only these two lines.
+      #   time, so the branch a project does not take stays as written. Delete only these two lines; keep the SECURED_MCP / DB_VENDOR notes.
       #   SECURED_MCP = 'true' when protean.mcp.authorization.resource is set, else 'false'. The protected-resource
       #   document only exists on a secured app, so the steps below branch on this: an unsecured sample is probed
       #   for "answers HTTP at all" instead of spinning to "app never became ready".

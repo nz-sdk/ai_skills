@@ -166,7 +166,9 @@ module store keep the app's own account.
 `PROTEAN_MODULESTORE_DIR` is spelled exactly like that. Relaxed binding maps it to `protean.modulestore.dir`,
 whose uniform form equals `protean.module-store.dir`. `PROTEAN_MODULE_STORE_DIR` does **not** match.
 
-<!-- [OPTIONAL auto-provision] Drop this section when protean.worker.db.auto-provision is not on. -->
+<!-- [OPTIONAL auto-provision] Drop this section when protean.worker.db.auto-provision is not on. GENERATOR:
+     keep the vendor's words in the first sentence — MySQL "one database and one account per scope",
+     PostgreSQL "one schema and one role per scope". -->
 ### Scope provisioning in a container
 
 `protean.worker.db.auto-provision` needs an **admin** connection to the database server: with it protean creates

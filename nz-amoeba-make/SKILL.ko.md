@@ -779,7 +779,8 @@ infra 가 선택을 따르게 하는 셋:
     `docs/secrets.md`(`container` 부터), `docs/ci-cd.md`(`container + CI` 부터)는 각각 MCP OAuth 가 없을 때,
     `spring.datasource` 가 없을 때, `full` 미만일 때(`[full ONLY]`: deploy 워크플로 · 러너 키트 · GitHub Actions
     secrets) 무엇을 지울지 나열한 `GENERATOR` 주석으로 시작한다. 그대로 따른 뒤, 결과를 운영자 입장에서 한 번
-    읽는다: 이 수준이 쓰지 않은 파일을 언급해서는 안 된다.
+    읽는다: 이 수준이 쓰지 않은 파일을 언급해서는 안 된다(그 파일을 쓰지 않았다고 말하는 메모 — 「No local
+    database」 메모 — 는 언급이 아니다).
   - **블록 표식이 없는 문장을 바꾸는 선택이 둘 있다.** infra 파일과 문서 모두에 해당한다
     (`docker-compose.app.yml.template`, `env.example.template`, `Dockerfile.template`, `setup.sh.template`,
     `application.yml.template`, `gitattributes.template`, `ci.yml.template`, `docs/*.md`, README):
@@ -804,7 +805,7 @@ infra 가 선택을 따르게 하는 셋:
     광고되는 hostname 이라고 부르는 곳에는, 보호되지 않은 샘플에서는 아무것도 그 값을 읽지 않는다고 적는다.
     **이 고쳐 쓰기는 실행 시점 분기 앞에서 멈춘다.** `setup.sh` 와 `ci.yml` 은 한 파일로 두 선택을 모두
     처리하므로, 이 프로젝트가 타지 않는 분기는 코드와 주석 모두 그대로 둔다(`setup.sh` 의 `OAUTH_ISSUER_URI`
-    검사, `ci.yml` 의 보호된 구성용 스모크). 이 프로젝트에서 살아 있는 값의 주석만 고친다
+    검사, `ci.yml` 의 보호된 구성용 스모크). 이 프로젝트에서 살아 있는 값의 주석과 메시지만 고친다
     — 위 `SERVER_HOST` 문장은 그런 분기 밖에 있으면 예외로 고친다. 분기 앞, 이 프로젝트가 돌리는 단계의 주석은
     살아 있다: `ci.yml` 의 vendor `case` 위 "(the pool is lazy)" 에는 jdbc module-store 문구를 쓴다.
   - **`db_query_tools` 를 고르지 않았다면 `[db_query_tools ONLY]` 블록을 모두 지운다** — README 처럼
@@ -1005,6 +1006,8 @@ Docker 도 필요 없다. 그래서 실패는 기계 탓이 아니라 생성물 
   설정하지 않으면 Spring 이 `${…}` 문자열을 그대로 비밀값으로 넘기고, `./setup.sh` 는 그 자리에서 멈춘다.
   README 의 「Run the server」도 같은 말을 한다.
 - 바꾼 뒤에는 `./gradlew test` 를 다시 — 10 단계가 방금 돌린 스위트다(그 결과를 한 줄로 함께).
+- 첫 커밋 전에 `git update-index --chmod=+x gradlew setup.sh` — 모든 수준. `.gitattributes` 가 고칠 수 없는
+  mode bit 다(9 단계).
 - **(6 단계 ≥ `container`) 컨테이너 경로**를 별도의 짧은 블록으로 출력한다:
   ```
   cp .env.example .env          # 필수값을 채운다 — OAUTH_ISSUER_URI 는 기본값이 없다
@@ -1019,7 +1022,7 @@ Docker 도 필요 없다. 그래서 실패는 기계 탓이 아니라 생성물 
   module-store 는 예외다. 모듈이 데이터베이스에 있으므로 데이터베이스 compose 파일의 `down -v` 가 그것을 잃게
   한다.
 - **(6 단계 = `full`) CI 가 돌기 전에 사람이 해야 하는 일** — 검증이 아니라 설정이므로, 그대로 붙여넣는 명령이
-  아니라 체크리스트로 출력한다: `git update-index --chmod=+x gradlew setup.sh`; 러너 등록
+  아니라 체크리스트로 출력한다: 러너 등록
   (`cd .github/runner && cp .env.example .env && docker compose up -d`); `docs/secrets.md` 의 Actions
   Secrets/Variables 등록(`DEPLOY_RUNNER_NAME` 포함); 그리고 **GitHub UI 에서** 러너 딱 1대에 `deploy-host`
   라벨 붙이기 — 라벨은 등록 시점 값이라 compose 파일을 나중에 고쳐도 바뀌지 않는다. docker 프로비저닝 DB 가

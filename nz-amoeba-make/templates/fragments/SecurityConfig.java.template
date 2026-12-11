@@ -25,8 +25,9 @@
 //   where a per-action policy runs." with "Over MCP no per-action policy is generated, so any of the three
 //   scopes may do every MCP action — see the README's Security section."; end the SCOPE constants' sentence
 //   after `scopes-supported`; rule (1) reads "coarse gate only — with no per-action policy generated, any of
-//   these scopes may do every MCP action"; rule (3) drops "the scope ExampleAuthorizer asks for config /
-//   shared-lib / scope writes over MCP, and". Delete this comment either way.
+//   these scopes may do every MCP action"; in rule (3) "so it takes mcp.admin: the scope ExampleAuthorizer
+//   asks for … and above plain deploy rights for module writes." becomes "so it takes mcp.admin, above plain
+//   deploy rights for module writes." Delete this comment either way.
 //
 // WHY THE CONSTRUCTOR CHECK: only the UNSET case stops the app on its own — Boot's jwtDecoderByIssuerUri resolves
 // issuer-uri through the Environment during condition evaluation and rejects the unresolvable ${...} placeholder.
@@ -202,9 +203,9 @@ public class SecurityConfig {
      * of the worker/container isolation modes. Its own guard ({@code BridgeAuthFilter}) loads only with
      * {@code protean.bridge.auth-enabled=true}, which defaults to false. Left to permitAll it lets ANYONE call any
      * method of any host bean (e.g. read a secret through {@code Environment}) — measured on a production server
-     * built from this template. In-process isolation has no worker, so nothing legitimate calls it.
+     * running this same chain. In-process isolation has no worker, so nothing legitimate calls it.
      *
-     * <p>[rpc-bridge] When workers DO call the host ({@code protean.worker.rpc-bridge=true}), delete the deny line
+     * <p>When workers DO call the host ({@code protean.worker.rpc-bridge=true}), delete the deny line
      * AND set {@code protean.bridge.auth-enabled=true} (auth-mode {@code hmac}) in the same change — the bridge must
      * never be reachable without its own auth.
      */
@@ -216,7 +217,7 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.disable())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                // protean's worker→host RPC bridge — see the Javadoc ([rpc-bridge] swaps this for bridge auth).
+                // protean's worker→host RPC bridge — see the Javadoc (rpc-bridge swaps this for bridge auth).
                 .requestMatchers("/__bridge/**").denyAll()
                 .anyRequest().permitAll());
 

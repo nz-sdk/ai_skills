@@ -512,6 +512,8 @@ groups:
         requires: [protean.isolation.mode=container]
         advanced: true
         desc: Network for egress isolation (empty = Docker default).
+        # Forced to the DB compose network under auto-provision + docker DB (SKILL.md step 8): on Linux a worker
+        # container cannot reach a 127.0.0.1-published DB port through host.docker.internal.
       - key: protean.worker.container.seccomp
         type: string
         default: ""
@@ -530,6 +532,8 @@ groups:
         requires: [protean.isolation.mode=container]
         advanced: true
         desc: Hostname rewrite target so a container reaches the host DB.
+        # Forced to the DB container's name under auto-provision + docker DB (same rule as container.network).
+        # protean rewrites only `localhost` / `127.0.0.1` and keeps the port.
       # --- DB auto-provisioning (SCOPE model) ---
       - key: protean.worker.db.auto-provision
         type: boolean
@@ -542,16 +546,23 @@ groups:
           mutually isolated. WORKER/CONTAINER ONLY (in-process rejects a scoped module). Each deployed module MUST
           declare a `scope` (see the scope contract in protean-capabilities.md).
         warn: >-
-          Admin account (admin-url/username/password) needs CREATE DATABASE/USER + GRANT (MySQL) or
-          CREATE SCHEMA/ROLE (Postgres); docker DB → generate that admin in an init SQL. A module with no scope
+          Admin account (admin-url/username/password) needs the database-level privileges + CREATE USER (MySQL) or
+          CREATEROLE + CREATE on the database (Postgres) — the exact statements are `provision_admin` in
+          db-vendors.yaml; docker DB → generate that admin in an init SQL. A module with no scope
           (or an unknown/closed scope) is REJECTED at deploy/reconcile. Provisioning does NOT force capacity=1 —
           packing is by scope up to modules-per-worker (default 128).
+        # Turning this on runs the PROVISIONING-DB SUB-FLOW (SKILL.md step 7; spec = `provision_admin` in
+        # db-vendors.yaml). It sets dialect / admin-url / admin-username below, so those three are not asked as
+        # plain typed keys, and it adds the vendor's JDBC driver to build_deps (protean marks both optional).
+        subflow: provision_db
       - key: protean.worker.db.scopes
         type: string-list
         default: "[]"
         advanced: true
         desc: >-
-          Startup seed allowlist of scope names (tenants) created at boot. Empty → a single implicit "default"
+          Startup seed allowlist of scope names (tenants) REGISTERED at boot (ACTIVE). Registering touches no
+          database: a scope's database/schema and account are created at the first deploy into it (measured on
+          0.0.2 — the same holds for scopes created through the scope admin API). Empty → a single implicit "default"
           scope (still must be named explicitly at deploy). Operators add more via the scope admin API; deployers
           only select. A module's `scope` must be one of the known ACTIVE scopes.
         note: >-
@@ -568,19 +579,27 @@ groups:
         default: ""
         advanced: true
         desc: Vendor for scope provisioning (or register a custom DbDialect bean, see fragment).
+        # Set by the provisioning-DB sub-flow. The fragment is emitted ONLY for a custom dialect id — a built-in
+        # mysql / postgresql needs no bean, and an unused ExampleDialect would be noise in the generated project.
         fragment: DbDialect
         companion_test: DbDialectTest
-        build_deps: ["implementation 'org.springframework:spring-jdbc'"]   # the fragment's JdbcTemplate — see db_dialect
+        # fragment / companion_test / build_deps below apply to a CUSTOM id only (the fragment's JdbcTemplate —
+        # see db_dialect). For mysql / postgresql write none of the three.
+        build_deps: ["implementation 'org.springframework:spring-jdbc'"]
       - key: protean.worker.db.admin-url
         type: string
         default: ""
         advanced: true
         desc: Admin JDBC URL used to create/drop scopes.
+        # Set by the provisioning-DB sub-flow from `provision_admin.<vendor>.admin_url` (db-vendors.yaml). protean
+        # rebuilds every scope URL from this one's host and port WITHOUT its parameters.
       - key: protean.worker.db.admin-username
         type: string
         default: ""
         advanced: true
         desc: Admin DB username.
+        # Set by the provisioning-DB sub-flow (docker: `provision_admin.default_admin_username`). A scope must
+        # never be given this name — protean would reset this account's password.
       - key: protean.worker.db.admin-password
         type: string
         default: ""
@@ -973,9 +992,15 @@ capabilities:
       would emit SecurityConfig.java twice. Selecting this asks for the resource identifier, which in turn forces
       the JWT issuer prompt. Pair it with the `authorizer` capability for per-action policy on top.
     emit: >-
-      ★ ALWAYS WRITE THESE TWO ALONGSIDE THE RESOURCE, even though both default to empty:
+      ★ ALWAYS WRITE THESE THREE ALONGSIDE THE RESOURCE, even though all default to empty:
+        protean.mcp.authorization.authorization-servers: ["${OAUTH_ISSUER_URI}"]
         protean.mcp.authorization.scopes-supported: [mcp.read, mcp.write, mcp.admin]
         protean.mcp.authorization.bearer-methods-supported: [header]
+      authorization-servers is the same placeholder as the JWT issuer (see that key's note). Without it the
+      discovery document carries no authorization_servers at all (measured on 0.0.2): a client cannot find where
+      to get a token, and the generated ci.yml / deploy.yml smoke step that compares it to the issuer fails.
+      ★ No generated test catches its absence — ResourceServerOnlyTest injects its own value — so check the
+      line is in application.yml before step 10.
       SecurityConfig hardcodes SCOPE_mcp.read / mcp.write / mcp.admin, so leaving scopes-supported at its []
       default publishes a discovery document that gates on three scopes it never names. A client then cannot
       know what to request, and the failure looks like a permissions bug rather than a missing advertisement.

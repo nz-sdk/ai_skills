@@ -24,7 +24,10 @@ services:
       - protean-{{NAME}}-mysql-data:/var/lib/mysql
       - ./init:/docker-entrypoint-initdb.d:ro   # *.sql runs on FIRST boot of a fresh volume
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u{{DB}}", "-p{{PW}}"]
+      # Over TCP (-h 127.0.0.1), not the socket: the temporary server the image runs while it initializes a fresh
+      # volume listens on the socket only, so a socket ping reports "healthy" a few seconds before port 3306
+      # accepts a connection and `docker compose up -d --wait` returns too early (measured on mysql:8.4).
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u{{DB}}", "-p{{PW}}"]
       interval: 5s
       timeout: 5s
       retries: 10

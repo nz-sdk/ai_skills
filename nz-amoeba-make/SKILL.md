@@ -6,7 +6,7 @@ compatibility:
   agents:
     - claude
 metadata:
-  version: 0.5.1
+  version: 0.5.2
 ---
 
 # Amoeba Maker
@@ -130,6 +130,10 @@ Drive from `reference/db-vendors.yaml`:
 Data access forces `protean.isolation.mode=in-process` (warn if they picked worker/container: those cannot inject
 host beans).
 
+This step is about the **data-access DataSource only**. The database that `protean.worker.db.auto-provision`
+creates scopes in is a different one with its own questions — the provisioning-DB sub-flow in step 7.
+Auto-provision is worker/container-only, so the two never run for the same project.
+
 ### 5. Extension capabilities (opt-in selections)
 Offer **every** entry in `protean-options.yaml` `capabilities:` whose `requires` this configuration can satisfy —
 custom MCP tool (type a name), override a built-in tool, custom `CodeRule`, `ModuleActionAuthorizer`,
@@ -196,6 +200,9 @@ Worked example, in-process + MCP enabled + data access (the common case): nine s
 `interface_spec_validator`, `unload_callback` → three questions, 4 + 4 + 1. (`db_metadata_tools` and
 `db_query_tools` need `data_access`, so without data access both drop out → 4 + 3. `db_dialect`/`scope_admin` need `worker.db.auto-provision`,
 `module_store_dialect` needs the jdbc module-store backend, so all three are filtered out.)
+`worker.db.auto-provision` is not decided until step 7, so `db_dialect` and `scope_admin` are **never** offered in
+this step. The provisioning-DB sub-flow there turns `db_dialect` on when the user picks a custom vendor, and
+`scope_admin` is documentation that follows auto-provision (step 9).
 
 Recount this list against the yaml rather than trusting the number written here — the count moves whenever a
 capability is added, and a stale total is exactly the failure mode rule 4 exists to prevent.
@@ -220,9 +227,13 @@ gate available** (branch protection, rulesets and Environment protection rules a
 
 `full` needs two more typed inputs, asked only at that level:
 - **repository URL** → `{{REPO_URL}}` (e.g. `https://github.com/<owner>/<repo>`). The runner registers against it.
-- **deploy-host runner name** → the value the operator must store as the `DEPLOY_RUNNER_NAME` Actions variable.
-  Do not invent it; explain that `deploy.yml` compares it to `$RUNNER_NAME` and refuses to deploy on a mismatch,
-  and that it is set in the GitHub UI, not in a generated file.
+- **deploy host id** → a short id for the one machine that deploys (lowercase letters, digits, `-`; e.g.
+  `prod-1`). The runner name is **derived**, never typed: `{{NAME_KEBAB}}-<id>`. `runner/docker-compose.yml`
+  registers every runner as `{{NAME_KEBAB}}-${RUNNER_HOST_ID}`, so a free-form name can never match and
+  `deploy.yml` would refuse every deploy. Tell the operator both halves: put the id in that machine's runner
+  `.env` as `RUNNER_HOST_ID`, and store the derived name as the `DEPLOY_RUNNER_NAME` Actions variable.
+  Explain that `deploy.yml` compares that variable to `$RUNNER_NAME` and refuses to deploy on a mismatch, and
+  that it is set in the GitHub UI, not in a generated file.
 
 Two things this step CHANGES elsewhere, both easy to miss:
 
@@ -295,12 +306,41 @@ and into `ConfigMatchesSelectionTest.java` — two committed files. For the two 
 them unset: blank + enabled means protean generates one per JVM and injects it into the workers.
 (`protean.gate.signature.keys` is the opposite case — trusted PUBLIC keys, meant to be committed and reviewed.)
 
+**★ Turning on `protean.worker.db.auto-provision` starts the PROVISIONING-DB SUB-FLOW — right there, before the
+next key.** Step 4 never ran for this project (data access forces in-process, auto-provision needs
+worker/container), so nothing else asks which database the scopes are created in. Do NOT present
+`protean.worker.db.dialect`, `admin-url` and `admin-username` as three typed keys: this sub-flow sets them.
+Drive it from `provision_admin` in `reference/db-vendors.yaml`:
+1. **Vendor** (selection) — `mysql` / `postgresql` (the built-in dialects; the answer is
+   `protean.worker.db.dialect`) / custom. Custom ⇒ the user types the dialect id, the `db_dialect` capability is
+   turned on (its fragment and `build_deps` — say so in the same turn), and the connection is `existing` with the
+   whole admin JDBC URL typed. For a built-in vendor do **not** emit the `DbDialect` fragment, its companion
+   test or the dialect key's `build_deps` line (`spring-jdbc`): all three on the dialect key are for a custom id.
+   (Step 8's enum check accepts a custom id for this key when `db_dialect` is on.)
+2. **Connection** (selection) — **docker** or **existing**.
+   - docker: nothing more is typed. `admin-url` is the vendor's `admin_url` with `localhost` and its
+     `default_port` (PostgreSQL: database `{{DB}}`), `admin-username` is `default_admin_username`, and the admin
+     password is a generated throwaway (`{{ADMIN_PW}}`): 24 random characters from `[A-Za-z0-9]` and nothing
+     else — it lands in a single-quoted SQL literal, a `${ENV:fallback}` placeholder and a Java string, and a
+     quote, backslash, `$`, `:` or brace breaks one of them silently. The database itself takes the same
+     `{{DB}}` / `{{PW}}` defaults a docker DataSource would (`db-vendors.yaml` header); they are not asked.
+   - existing: the user types host, port, (PostgreSQL) the database the scope schemas will live in, and the admin
+     username; build `admin-url` from the vendor's `admin_url`. For **mysql** also ask whether anything else
+     lives on that instance (default: no, it is dedicated to provisioning) — the answer picks which statements
+     step 9 prints. Say now that the server has to accept TLS: protean builds each scope's URL without
+     parameters, so a MySQL server without TLS cannot serve auto-provision (the `admin_url` comment has the
+     measurement). There is no no-TLS variant to offer.
+3. `protean.worker.db.admin-password` stays under the `secret: true` rule above — never typed.
+
+Then continue the `worker` group with the remaining `db` keys (`scopes`, `allow-destroy`).
+
 ### 8. Validation + dependency resolution
-After all selections (steps 3–6), run a **validation pass** over the full resolved set before writing anything.
+After all selections (steps 3–7), run a **validation pass** over the full resolved set before writing anything.
 Check, and fix or stop on each:
 - **requires satisfied** — every selected option/capability's `requires` is met; force the companion on, or prompt
   for a missing required value (e.g. `gate.signature.required` ⇒ `gate.signature.keys` must be provided;
-  `worker.db.auto-provision` ⇒ dialect + admin creds; custom tool ⇒ `mcp.enabled`).
+  `worker.db.auto-provision` ⇒ the provisioning-DB sub-flow of step 7 has set dialect, admin-url and
+  admin-username; custom tool ⇒ `mcp.enabled`).
 - **requires_when satisfied** — for every option carrying `requires_when`, evaluate each rule: when all its `when`
   conditions hold, the `needs` key must be set to a non-empty value. It cannot be auto-filled (it is an
   environment-specific path/identifier) → **prompt for it (typed), and block generation if still empty.**
@@ -336,6 +376,29 @@ Check, and fix or stop on each:
   Do NOT scaffold the "auto-provision forces capacity=1" behavior — packing is by scope up to
   `worker.modules-per-worker` (default 128). Scope teardown is operator-driven (detach/destroy) — there is no
   deprovision-on-undeploy flag; undeploy never tears down a scope.
+  Four checks belong to the provisioning DB (the step 7 sub-flow):
+  - **seed scope names** — **block** a `worker.db.scopes` entry that, after protean's own normalisation
+    (lower-case, every character outside `[a-z0-9_]` becomes `_`), equals a name in
+    `provision_admin.forbidden_scope_names` — `all` plus the vendor's list, with `{{ADMIN_USER}}` / `{{DB}}`
+    filled in. protean uses the name unprefixed as the database/schema AND as the account, and resets that
+    account's password: a scope named after the admin locks provisioning out, one named `mysql` hands its
+    account the grant tables.
+  - **the JDBC driver** — add the vendor's `driver_dep` to `build_deps`. protean declares both drivers
+    `optional`, so it does not arrive transitively and the admin connection has no driver without it; the
+    workers of the embed runtime take theirs from the same classpath. With `worker.runtime=sidecar` the driver
+    has to be inside the sidecar artifact already, which this skill cannot check — **warn**.
+  - **container isolation + docker DB** — **force** `protean.worker.container.network={{NAME_KEBAB}}-db_default`
+    and `protean.worker.container.db-host=` the DB container's name (`protean-{{NAME}}-mysql` /
+    `protean-{{NAME}}-postgres`), and say so. The DB compose file publishes its port on `127.0.0.1` only, and on
+    Linux a worker container cannot reach a loopback-published port through the default
+    `host.docker.internal` (measured on Docker Engine 29: refused, while a port published on 0.0.0.0 or on the
+    bridge gateway answers; Docker Desktop hides the difference). Joining the worker containers to the DB's
+    compose network reaches the DB container directly and keeps the port off the LAN. Nothing is forced for an
+    existing server — protean rewrites only `localhost`.
+  - **deployment infra ≥ `container`** — **warn**: the containerised app is not wired for auto-provision. The
+    app compose file passes neither `WORKER_DB_ADMIN_PASSWORD` nor a container-reachable admin URL into the app
+    container, so scope provisioning works on the host-run path (`./setup.sh`) only. Put that sentence in the
+    README.
 - **jdbc module-store is vendor-adaptive** — `protean.module-store.backend=jdbc` needs a DataSource; the store DDL
   is now vendor-adaptive via the `ModuleStoreDialect` SPI (built-in **h2 / mysql / postgresql**, auto-detected by
   DB product name or forced with `protean.module-store.dialect`). So H2/MySQL/PostgreSQL all work out of the box;
@@ -390,7 +453,8 @@ Substitute `{{NAME}}`, `{{PKG}}` (the package typed in step 1), `{{PKG_PATH}}` (
 `{{PORT}}` (the port typed in step 1), `{{COORD}}`, `{{VERSION}}`, and DB tokens `{{DB}}`/`{{PW}}`. Under
 `worker.db.auto-provision` with a docker DB also `{{ADMIN_USER}}` / `{{ADMIN_PW}}` (=
 `protean.worker.db.admin-username` and the generated throwaway admin password) — the init SQL quotes them, so a
-token left unfilled creates an account literally named `{{ADMIN_USER}}` without any error.
+token left unfilled creates an account literally named `{{ADMIN_USER}}` without any error. That docker DB takes
+`{{DB}}` / `{{PW}}` too: they fill its compose file exactly as they do for data access.
 `{{COORD_GROUP}}` is the group half of `{{COORD}}` (`org.htcom`); `build.gradle` uses it to limit `mavenLocal`.
 
 **★ `{{COORD}}` IS `group:artifact` — WITHOUT THE VERSION.** Step 2 asks the user for a *coordinate* that
@@ -406,7 +470,10 @@ the templates branch on and an unset one silently reads as "false": `{{NAME_KEBA
 what arms `setup.sh`'s external-DB preflight), `{{ISOLATION}}`, `{{WORKER_RUNTIME}}`, `{{SIDECAR_*}}`,
 `{{OAUTH}}`, `{{REPO_URL}}`, and three that keep the generated infra in step with the selection:
 - `{{DB_VENDOR}}` — `mysql` | `postgresql` | `h2` | `other` | `none` (the step 4 vendor; `none` = no data access).
-  `ci.yml` and `deploy.yml` branch on it at run time.
+  `ci.yml` and `deploy.yml` branch on it at run time. The provisioning DB of step 7 does **not** count: the app
+  has no `spring.datasource` for it, so `{{DB_VENDOR}}` stays `none`, `{{DB_PORT_DEFAULT}}` stays empty and
+  `{{HAS_DB_EXTERNAL}}` stays `false` (that preflight checks `DB_PASSWORD`, which this path does not have — the
+  admin password is covered by `{{SECRET_ENVS}}`).
 - `{{DB_PORT_DEFAULT}}` — the vendor's `default_port` from `db-vendors.yaml` (`3306` / `5432`); empty for `h2`,
   `other` and `none`. It is the `DB_PORT` fallback everywhere, so a PostgreSQL project is never handed 3306.
 - `{{DB_COMPOSE_FILE}}` — the compose file that holds ONLY the database for the host-run path of `setup.sh`:
@@ -492,9 +559,13 @@ Engine:
   - `code_rule` / `db_dialect` / `module_store_dialect` adapted beyond the example → adjust the rows the header
     names, never delete the safety checks (detach keeps data, create drops nothing, unbounded descriptor text).
 - **`emit` instructions** — a key or capability carrying `emit` names config that must be written even though its
-  library default is empty. `secured_mcp` requires `scopes-supported: [mcp.read, mcp.write, mcp.admin]` and
-  `bearer-methods-supported: [header]`: `SecurityConfig` gates on exactly those three scope names, so leaving them
-  unadvertised ships a discovery document a client cannot act on. `ResourceServerOnlyTest` fails if you skip it.
+  library default is empty. `secured_mcp` requires `authorization-servers: ["${OAUTH_ISSUER_URI}"]`,
+  `scopes-supported: [mcp.read, mcp.write, mcp.admin]` and `bearer-methods-supported: [header]`.
+  `SecurityConfig` gates on exactly those three scope names, so leaving them unadvertised ships a discovery
+  document a client cannot act on; `ResourceServerOnlyTest` fails if you skip them. **No test catches a missing
+  `authorization-servers`** — that test injects its own value — but without the line the discovery document
+  has no `authorization_servers` at all (measured), a client cannot find where to get a token, and the generated
+  CI/deploy smoke step that compares it to the issuer fails.
 - **fragment bundles** — a capability carrying `fragment_bundle` emits a whole `templates/fragments/<dir>/` at
   once. Four rules, each the opposite of a single fragment's:
   - each member goes to `src/<main|test>/java/{{PKG_PATH}}/<sub-package>/` per its `to:`, **not** flat into
@@ -512,6 +583,8 @@ Engine:
   DataSource's PURPOSE: a **data-access** DataSource gets `init/01-schema.sql` (the `items` table); a DataSource
   that only backs the **jdbc module-store** does NOT (Protean creates its own store tables) — omit the items init.
   H2 data-access: `schema.sql`. existing/other: none.
+  The **provisioning DB** (step 7, docker) uses the same vendor compose template and the same file-name rule
+  below, and its `init/` holds `00-provision-admin.sql` only.
   ⚠ **That file NAME is only for step 6 `none`.** At `container` or above, `docker-compose.yml` is the APP's
   file, so write the same `templates/db/*` compose (and its `init/`) as **`docker-compose.db.yml`** — it is what
   `setup.sh` starts for the host-run path (`{{DB_COMPOSE_FILE}}`). The overlay cannot play that part: it patches
@@ -520,6 +593,10 @@ Engine:
   `docker-compose.local-db.yml` from `templates/infra/docker-compose.local-db.<vendor>.yml.template`. That overlay
   carries no `init/` mount (see its comment on why a directory bind breaks the entrypoint) — put seed SQL in a
   single-file mount. Both publish the same host port: say in the README that one or the other runs, not both.
+  **Do not write the overlay for a provisioning-only DB.** It exists to wire `DB_*` into the app container,
+  which this project never reads; write `docker-compose.db.yml` alone and delete the `[OPTIONAL local-db]`
+  blocks as for any project without the overlay (see the step 8 warning on auto-provision at infra ≥
+  `container`).
 - **deployment infra (step 6)** — copy from `templates/infra/` per the chosen level, mapping filenames:
   `Dockerfile.template` → `Dockerfile`, `dockerignore.template` → `.dockerignore`,
   `gitattributes.template` → `.gitattributes`, `env.example.template` → `.env.example`,
@@ -575,24 +652,41 @@ Engine:
   - **Tell the user what only a human can do**: `git update-index --chmod=+x gradlew setup.sh` (a mode bit
     `.gitattributes` cannot fix), and — at `full` — registering the Actions Secrets/Variables listed in
     `docs/secrets.md`, including `DEPLOY_RUNNER_NAME`.
-- **provisioning admin (D5)** — when `worker.db.auto-provision=true` AND the DB is docker-managed, generate
-  `init/00-provision-admin.sql` creating the `worker.db.admin-username`/`admin-password` account with
-  CREATE DATABASE/USER + GRANT (MySQL) or CREATE SCHEMA/ROLE (Postgres), so provisioning works at deploy. The
-  password is a `secret: true` key: write `${WORKER_DB_ADMIN_PASSWORD:{{ADMIN_PW}}}` for this docker path (a
-  generated throwaway that must match the init SQL) and `${WORKER_DB_ADMIN_PASSWORD}` with no fallback for an
-  existing server. At
-  step 6 `container` or above the sidecar overlay has no `init/` mount: uncomment its
-  `[OPTIONAL auto-provision]` single-file mount line, or the account is never created there. For an
-  existing server, instead print the statements under `provision_admin` in `db-vendors.yaml` verbatim — do not
-  compose a GRANT yourself — together with its warning: on MySQL this account can reach every schema on the
-  instance, so it belongs on an instance used for provisioning only. Never leave admin creds that don't exist
-  on the target DB.
+- **provisioning admin (D5)** — when `worker.db.auto-provision=true`, write what the step 7 sub-flow decided:
+  `protean.worker.db.dialect`, `admin-url`, `admin-username`, and the password as a placeholder —
+  `${WORKER_DB_ADMIN_PASSWORD:{{ADMIN_PW}}}` on the docker path (a generated throwaway that must match the init
+  SQL), `${WORKER_DB_ADMIN_PASSWORD}` with no fallback for an existing server (its env name then goes into
+  `{{SECRET_ENVS}}`). The docker fallback is the one deliberate exception to step 7's `secret: true` rule: the
+  value is generated here, never typed, and it only opens the throwaway docker database whose init SQL carries
+  the same literal — the same standing as the docker DataSource's `{{PW}}`.
+  docker ⇒ generate `init/00-provision-admin.sql` from the vendor's `init_template`, next to the DB compose
+  file. The privileges it grants are the measured minimum (MySQL: the database-level privileges + CREATE USER;
+  PostgreSQL: CREATEROLE + CREATE on the database) — do not widen them to `ALL`, and do not drop the PostgreSQL
+  `GRANT CREATE ON DATABASE` line: without it the first scope fails with "permission denied for database".
+  existing ⇒ generate nothing. Print `provision_admin.<vendor>.statements` **verbatim** with its `warning`; for
+  MySQL when the user said the instance is shared, print `shared_instance.statements` with **all** of `limits`
+  instead. Do not compose a GRANT yourself and do not shorten the limits — they are what was measured, including
+  the parts that do not hold. Never leave admin creds that don't exist on the target DB.
+  If this project also writes a sidecar overlay (a docker DataSource of its own), that overlay has no `init/`
+  mount: uncomment its `[OPTIONAL auto-provision]` single-file mount line, or the account is never created
+  there.
 - **scope seed + deploy guidance (auto-provision)** — set `protean.worker.db.scopes` in `application.yml` to at
   least one seed scope (e.g. `[default]`) so modules have an ACTIVE scope to bind to. In the README's deploy
   section, show that every module deploy MUST pass a **`scope`** (deploy-arg / `module.yaml` `scope:`) naming a
   seeded/ACTIVE scope, and document the scope admin surface (`protean.scope_*` MCP tools + `/platform/scopes` REST:
-  create/open/close/detach/destroy; destroy needs `worker.db.allow-destroy` + `confirm=<name>`). Note packing:
+  create/open/close/detach/destroy; destroy needs `worker.db.allow-destroy` + `confirm=<name>`). The shapes, so
+  the README's examples are not guesses (measured on 0.0.2): the deploy argument is a top-level `"scope":"<name>"`
+  beside `id` / `version` / `controller`; REST is `GET /platform/scopes`, `POST /platform/scopes` with body
+  `{"name":"<name>"}`, and `POST /platform/scopes/<name>/close|open|detach`,
+  `POST /platform/scopes/<name>/destroy?confirm=<name>`. Creating a scope only registers it (ACTIVE) — see (1)
+  below. Note packing:
   same-scope modules share a worker up to `modules-per-worker` (128); set 1 for strict isolation.
+  Two more things the README has to say, because nothing at startup will: (1) provisioning is **lazy** — protean
+  opens the admin connection at the first deploy into a scope, so a wrong admin URL, a missing
+  `WORKER_DB_ADMIN_PASSWORD` or a missing grant shows up there, not in the startup log; (2) the names a scope
+  must never take (`provision_admin.forbidden_scope_names` with the values filled in, plus on an existing server
+  every database, schema, account and role already there) — the seed list was checked in step 8, scopes created
+  later through the admin API are not.
 - **wrapper** — provision with `gradle wrapper --gradle-version 8.14.5` in the new dir (or copy an existing one).
 - **`settings.gradle`** (always) — from `templates/settings.gradle.template`. Easy to forget because nothing else
   references it, and the cost is not just `rootProject.name`: it carries the **foojay toolchain resolver**, which
@@ -610,8 +704,8 @@ Engine:
   mavenLocal when SNAPSHOT, Docker daemon + compose when a docker DB, sidecar artifact when
   `worker.runtime=sidecar`, free port) → `docker compose -f {{DB_COMPOSE_FILE}} up -d --wait` (if docker DB) →
   `./gradlew run`. Fill `{{DB_COMPOSE_FILE}}` and `{{DB_PORT_DEFAULT}}` (above),
-  `{{IS_SNAPSHOT}}` (version ends with `-SNAPSHOT`) and `{{HAS_DB_DOCKER}}` (data access OR jdbc-store DataSource
-  selected AND connection = docker), **`{{HAS_DB_EXTERNAL}}`** (the same but connection = `existing`/`other` —
+  `{{IS_SNAPSHOT}}` (version ends with `-SNAPSHOT`) and `{{HAS_DB_DOCKER}}` (data access, a jdbc-store DataSource
+  OR the provisioning DB of step 7 selected AND connection = docker), **`{{HAS_DB_EXTERNAL}}`** (the same but connection = `existing`/`other` —
   arms the external-DB preflight: `DB_PASSWORD` present, `DB_HOST` not silently falling back to `localhost`, a
   TCP probe, and the reminder that no tool runs DDL. That block is what
   `docker-compose.app.yml.template` means when it says "setup.sh's check", so the two must not drift),
@@ -758,8 +852,8 @@ what you expect, and `replacedFiles`/`seededFiles` must be checked as *fields*, 
 
 ### DDL is executed by a human
 
-There is no tool that runs DDL: `protean.scope_create` provisions per-scope databases for worker isolation (and
-needs `worker.db.auto-provision`), and `debug.evaluate` requires a suspended breakpoint. Generate `<mod>-ddl.sql`
+There is no tool that runs DDL: `protean.scope_create` registers a scope for worker isolation (it needs
+`worker.db.auto-provision`; the scope's empty database and account are created at the first deploy into it), and `debug.evaluate` requires a suspended breakpoint. Generate `<mod>-ddl.sql`
 as an artifact and say in its header that **the unique key is the only thing enforcing duplicate detection**,
 because the module catches `DuplicateKeyException` rather than pre-reading.
 

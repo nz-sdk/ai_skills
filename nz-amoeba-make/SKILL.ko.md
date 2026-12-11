@@ -12,7 +12,7 @@
 |---|---|
 | `name` | `nz-amoeba-make` |
 | 표시 이름 | Amoeba Maker |
-| `metadata.version` | `0.5.1` |
+| `metadata.version` | `0.5.2` |
 | `license` | `AGPL-3.0-only` |
 | `description` | `prototype/<name>` 아래에 실행 가능한 Protean 소비 샘플 서버를 처음부터 스캐폴딩한다. **Protean 옵션 표면 전체**(모든 `protean.*` 설정 + 모든 소비자 확장 지점 + 데이터베이스 서브플로우)를 사용자와 함께 훑고, 그에 맞는 build·config·code·infra·README 를 생성한다. Protean 을 모르는 사용자를 위해 만들어졌다 — 어떤 설정이든 기본값과 평이한 설명을 곁들여 스킬을 통해 구성할 수 있다. 새 Protean 샘플/예제 서버를 만들거나, capability 를 시험해 보거나, 다운스트림 Protean 통합을 부트스트랩할 때 사용한다. 트리거: "make a protean sample", "scaffold a protean server", "new protean example", "protean sample 만들어" |
 
@@ -135,6 +135,10 @@
 데이터 접근은 `protean.isolation.mode=in-process` 를 강제한다(worker/container 를 골랐다면 경고할 것 — 그 모드는
 호스트 빈을 주입할 수 없다).
 
+이 단계는 **데이터 접근용 DataSource 만** 다룬다. `protean.worker.db.auto-provision` 이 scope 를 만드는 DB 는
+별개이고 질문도 따로 있다 — step 7 의 프로비저닝 DB 서브플로우다. auto-provision 은 worker/container 전용이므로
+두 흐름이 한 프로젝트에서 함께 도는 일은 없다.
+
 ### 5. 확장 capability (opt-in 선택)
 
 `protean-options.yaml` 의 `capabilities:` 중 이 구성이 `requires` 를 만족시킬 수 있는 **모든** 항목을 제시한다 —
@@ -200,6 +204,9 @@ AskUserQuestion 은 질문당 선택지 4개가 상한이므로, 나누기를 �
 `interface_spec_validator`, `unload_callback` → 세 질문, 4 + 4 + 1. (`db_metadata_tools` 와 `db_query_tools` 는
 `data_access` 가 필요하므로 데이터 접근이 없으면 둘 다 빠진다 → 4 + 3. `db_dialect`/`scope_admin` 은 `worker.db.auto-provision` 이
 필요하고 `module_store_dialect` 는 jdbc module-store 백엔드가 필요하므로, 셋 다 걸러진다.)
+`worker.db.auto-provision` 은 step 7 에서야 정해지므로 `db_dialect` 와 `scope_admin` 은 이 단계에서 **한 번도**
+제시되지 않는다. `db_dialect` 는 step 7 의 프로비저닝 DB 서브플로우에서 사용자가 custom vendor 를 고를 때 켜지고,
+`scope_admin` 은 auto-provision 을 따라가는 문서화 항목이다(step 9).
 
 여기 적힌 숫자를 믿지 말고 yaml 을 세라 — capability 가 추가될 때마다 개수가 움직이고, 낡은 총계는 바로 규칙 4가
 막으려는 그 실패다.
@@ -224,9 +231,12 @@ AskUserQuestion 은 질문당 선택지 4개가 상한이므로, 나누기를 �
 
 `full` 은 그 수준에서만 묻는 typed 입력이 둘 더 있다:
 - **저장소 URL** → `{{REPO_URL}}`(예: `https://github.com/<owner>/<repo>`). 러너가 여기에 등록된다.
-- **배포 호스트 러너 이름** → 운영자가 `DEPLOY_RUNNER_NAME` Actions 변수로 저장해야 하는 값.
-  임의로 만들지 말고, `deploy.yml` 이 이 값을 `$RUNNER_NAME` 과 비교해 다르면 배포를 거부한다는 것과, 생성되는
-  파일이 아니라 GitHub UI 에서 설정한다는 것을 설명한다.
+- **배포 호스트 id** → 배포를 맡는 머신 한 대의 짧은 id(소문자 · 숫자 · `-`. 예: `prod-1`). 러너 이름은
+  입력받지 않고 **도출한다**: `{{NAME_KEBAB}}-<id>`. `runner/docker-compose.yml` 이 모든 러너를
+  `{{NAME_KEBAB}}-${RUNNER_HOST_ID}` 로 등록하므로, 자유롭게 지은 이름은 절대 일치하지 않고 `deploy.yml` 이 모든
+  배포를 거부한다. 운영자에게 두 가지를 모두 알린다: 그 머신의 러너 `.env` 에 id 를 `RUNNER_HOST_ID` 로 넣고,
+  도출한 이름을 `DEPLOY_RUNNER_NAME` Actions 변수로 저장한다. `deploy.yml` 이 그 변수를 `$RUNNER_NAME` 과 비교해
+  다르면 배포를 거부한다는 것과, 생성되는 파일이 아니라 GitHub UI 에서 설정한다는 것을 설명한다.
 
 이 단계가 **다른 곳을 바꾸는 것 둘** — 놓치기 쉽다:
 
@@ -299,6 +309,33 @@ boolean 이 아닌 것(int/long/duration/string): "어떤 것을 설정할지" �
 에 들어간다. 두 shared secret 은 비워 두기를 권한다: 비어 있고 켜져 있으면 protean 이 JVM 마다 하나를 만들어
 워커에 주입한다. (`protean.gate.signature.keys` 는 반대다 — 신뢰할 **공개키**이고 커밋해 검토받는 값이다.)
 
+**★ `protean.worker.db.auto-provision` 을 켜면 그 자리에서, 다음 키로 넘어가기 전에 프로비저닝 DB 서브플로우를
+돌린다.** 이 프로젝트에서는 step 4 가 돌지 않았으므로(데이터 접근은 in-process 를 강제하고 auto-provision 은
+worker/container 가 필요하다) scope 를 어느 DB 에 만드는지 묻는 곳이 달리 없다. `protean.worker.db.dialect`,
+`admin-url`, `admin-username` 을 타이핑 키 셋으로 내밀지 말 것 — 이 서브플로우가 정한다.
+`reference/db-vendors.yaml` 의 `provision_admin` 을 따라 구동한다:
+1. **벤더** (선택) — `mysql` / `postgresql`(내장 dialect. 답이 곧 `protean.worker.db.dialect`) / custom.
+   custom ⇒ 사용자가 dialect id 를 입력하고, `db_dialect` capability 가 켜지며(그 fragment 와 `build_deps` — 같은
+   턴에 그렇게 말한다), 연결 방식은 `existing` 이고 admin JDBC URL 전체를 입력받는다. 내장 벤더일 때는
+   `DbDialect` fragment, 그 companion 테스트, dialect 키의 `build_deps` 줄(`spring-jdbc`)을 내보내지 **않는다**:
+   dialect 키에 달린 이 셋은 모두 custom id 용이다. (step 8 의 enum 검사는 `db_dialect` 가 켜져 있으면 이 키의
+   custom id 를 받아들인다.)
+2. **연결 방식** (선택) — **docker** 또는 **existing**.
+   - docker: 더 입력받는 것이 없다. `admin-url` 은 벤더의 `admin_url` 에 `localhost` 와 `default_port` 를 넣은
+     것(PostgreSQL 은 database `{{DB}}`), `admin-username` 은 `default_admin_username`, admin 비밀번호는 생성한
+     일회용 값(`{{ADMIN_PW}}`)이다: `[A-Za-z0-9]` 에서 뽑은 무작위 24자만 쓴다 — 이 값은 작은따옴표 SQL 리터럴,
+     `${ENV:fallback}` 자리표시, Java 문자열에 들어가므로 따옴표 · 역슬래시 · `$` · `:` · 중괄호가 있으면 그중
+     하나가 조용히 깨진다. 데이터베이스 자체는 docker DataSource 와 같은 `{{DB}}` / `{{PW}}` 기본값을
+     쓴다(`db-vendors.yaml` 머리말). 이 값은 묻지 않는다.
+   - existing: 사용자가 host, port, (PostgreSQL) scope 스키마가 들어갈 database, admin username 을 입력한다.
+     벤더의 `admin_url` 로 `admin-url` 을 만든다. **mysql** 이면 그 인스턴스에 다른 것이 함께 있는지도 묻는다
+     (기본: 아니오, 프로비저닝 전용) — 답에 따라 step 9 가 출력하는 문장이 갈린다. 서버가 TLS 를 받아야 한다는
+     것도 이때 말한다: protean 은 scope 의 URL 을 파라미터 없이 만들기 때문에 TLS 없는 MySQL 서버는
+     auto-provision 을 쓸 수 없다(실측은 `admin_url` 주석). TLS 없는 변형은 제시하지 않는다.
+3. `protean.worker.db.admin-password` 는 위의 `secret: true` 규칙 그대로다 — 값을 입력받지 않는다.
+
+그다음 `worker` 그룹의 남은 `db` 키(`scopes`, `allow-destroy`)로 이어 간다.
+
 ### 8. 검증 + 의존성 해소
 
 모든 선택(step 3–7)이 끝나면, 아무것도 쓰기 전에 확정된 전체 집합에 대해 **검증 패스**를 돌린다. 각 항목을
@@ -306,7 +343,8 @@ boolean 이 아닌 것(int/long/duration/string): "어떤 것을 설정할지" �
 
 - **requires 충족** — 선택된 모든 옵션/capability 의 `requires` 가 만족되는지. 동반 옵션을 강제로 켜거나,
   빠진 필수 값을 묻는다(예: `gate.signature.required` ⇒ `gate.signature.keys` 가 제공돼야 함,
-  `worker.db.auto-provision` ⇒ dialect + admin 자격증명, 커스텀 툴 ⇒ `mcp.enabled`).
+  `worker.db.auto-provision` ⇒ step 7 의 프로비저닝 DB 서브플로우가 dialect · admin-url · admin-username 을 정했을 것,
+  커스텀 툴 ⇒ `mcp.enabled`).
 - **requires_when 충족** — `requires_when` 을 가진 모든 옵션에 대해 각 규칙을 평가한다. 그 `when` 조건이 모두
   성립하면 `needs` 키가 빈 값이 아니어야 한다. 자동으로 채울 수 없다(환경별 경로/식별자다) →
   **타이핑으로 묻고, 그래도 비어 있으면 생성을 차단한다.**
@@ -341,6 +379,26 @@ boolean 이 아닌 것(int/long/duration/string): "어떤 것을 설정할지" �
   deploy/reconcile 단계에서 거부된다. "auto-provision 이 capacity=1 을 강제한다"는 동작을 스캐폴딩하지 말 것 —
   패킹은 scope 단위로 `worker.modules-per-worker`(기본 128)까지 이뤄진다. scope 정리는 운영자 주도다
   (detach/destroy). deprovision-on-undeploy 플래그는 없고, undeploy 는 절대 scope 를 tear down 하지 않는다.
+  프로비저닝 DB(step 7 서브플로우)에 딸린 검사가 넷 있다:
+  - **seed scope 이름** — `worker.db.scopes` 항목을 protean 방식으로 정규화했을 때(소문자화, `[a-z0-9_]` 밖의 문자는
+    모두 `_`) `provision_admin.forbidden_scope_names` 의 이름(`all` + 벤더 목록, `{{ADMIN_USER}}` / `{{DB}}` 를 채운
+    값)과 같으면 **차단**한다. protean 은 그 이름을 접두어 없이 DB/스키마 이름과 계정 이름으로 쓰고 그 계정의
+    비밀번호를 재설정한다: admin 과 같은 이름의 scope 는 프로비저닝을 잠그고, `mysql` 이라는 scope 는 그 계정에
+    grant 테이블을 내준다.
+  - **JDBC 드라이버** — 벤더의 `driver_dep` 를 `build_deps` 에 더한다. protean 은 두 드라이버를 `optional` 로
+    선언하므로 따라오지 않고, 없으면 admin 연결에 드라이버가 없다. embed 런타임의 워커도 같은 classpath 에서
+    가져간다. `worker.runtime=sidecar` 면 드라이버가 sidecar 아티팩트 안에 이미 있어야 하는데 이 스킬은 그것을
+    확인할 수 없다 — **경고**한다.
+  - **container 격리 + docker DB** — `protean.worker.container.network={{NAME_KEBAB}}-db_default` 와
+    `protean.worker.container.db-host=` DB 컨테이너 이름(`protean-{{NAME}}-mysql` / `protean-{{NAME}}-postgres`)을
+    **강제**하고 그렇게 말한다. DB compose 파일은 포트를 `127.0.0.1` 에만 열고, Linux 에서 워커 컨테이너는 기본값
+    `host.docker.internal` 로 루프백에 열린 포트에 닿지 못한다(Docker Engine 29 실측: 거부됨. 0.0.0.0 이나 브리지
+    게이트웨이에 연 포트는 응답한다. Docker Desktop 에서는 이 차이가 보이지 않는다). 워커 컨테이너를 DB 의 compose
+    네트워크에 넣으면 DB 컨테이너에 직접 닿고 포트를 LAN 에 열지 않아도 된다. 기존 서버에는 아무것도 강제하지
+    않는다 — protean 은 `localhost` 만 바꿔 쓴다.
+  - **배포 인프라 ≥ `container`** — **경고**한다: 컨테이너로 띄운 앱은 auto-provision 에 배선돼 있지 않다. 앱
+    compose 파일이 `WORKER_DB_ADMIN_PASSWORD` 도, 컨테이너에서 닿는 admin URL 도 앱 컨테이너에 넘기지 않으므로
+    scope 프로비저닝은 호스트 실행 경로(`./setup.sh`)에서만 동작한다. 그 문장을 README 에 넣는다.
 - **jdbc module-store 는 벤더 적응형이다** — `protean.module-store.backend=jdbc` 는 DataSource 가 필요하다.
   store DDL 은 이제 `ModuleStoreDialect` SPI 로 벤더 적응형이다(내장 **h2 / mysql / postgresql**. DB product
   name 으로 자동 감지되거나 `protean.module-store.dialect` 로 강제). 따라서 H2/MySQL/PostgreSQL 은 그대로 동작하고,
@@ -395,7 +453,8 @@ boolean 이 아닌 것(int/long/duration/string): "어떤 것을 설정할지" �
 `{{PORT}}`(step 1 에서 입력받은 포트), `{{COORD}}`, `{{VERSION}}`, 그리고 DB 토큰 `{{DB}}`/`{{PW}}` 를
 치환한다. `worker.db.auto-provision` 이고 docker DB 면 `{{ADMIN_USER}}` / `{{ADMIN_PW}}`(=
 `protean.worker.db.admin-username` 과 생성한 일회용 admin 비밀번호)도 치환한다 — init SQL 이 이 토큰을 따옴표로
-감싸므로, 채우지 않으면 에러 없이 이름이 글자 그대로 `{{ADMIN_USER}}` 인 계정이 만들어진다.
+감싸므로, 채우지 않으면 에러 없이 이름이 글자 그대로 `{{ADMIN_USER}}` 인 계정이 만들어진다. 그 docker DB 도
+`{{DB}}` / `{{PW}}` 를 쓴다: 데이터 접근 때와 똑같이 compose 파일을 채운다.
 `{{COORD_GROUP}}` 은 `{{COORD}}` 의 group 부분(`org.htcom`)이고 `build.gradle` 이 `mavenLocal` 을 좁히는 데 쓴다.
 
 **★ `{{COORD}}` 는 버전을 뺀 `group:artifact` 다.** step 2 는 버전이 포함된 *좌표*(`org.htcom:protean:0.0.2`)를
@@ -411,7 +470,10 @@ boolean 이 아닌 것(int/long/duration/string): "어떤 것을 설정할지" �
 켜는 값), `{{ISOLATION}}`, `{{WORKER_RUNTIME}}`, `{{SIDECAR_*}}`, `{{OAUTH}}`, `{{REPO_URL}}`, 그리고 생성되는
 infra 가 선택을 따르게 하는 셋:
 - `{{DB_VENDOR}}` — `mysql` | `postgresql` | `h2` | `other` | `none`(step 4 의 vendor. `none` = 데이터 접근 없음).
-  `ci.yml` 과 `deploy.yml` 이 실행 시점에 이 값으로 분기한다.
+  `ci.yml` 과 `deploy.yml` 이 실행 시점에 이 값으로 분기한다. step 7 의 프로비저닝 DB 는 여기에 **들지 않는다**:
+  앱에 그 DB 용 `spring.datasource` 가 없으므로 `{{DB_VENDOR}}` 는 `none`, `{{DB_PORT_DEFAULT}}` 는 공백,
+  `{{HAS_DB_EXTERNAL}}` 는 `false` 그대로다(그 프리플라이트는 `DB_PASSWORD` 를 보는데 이 경로에는 없다 — admin
+  비밀번호는 `{{SECRET_ENVS}}` 가 맡는다).
 - `{{DB_PORT_DEFAULT}}` — `db-vendors.yaml` 의 vendor `default_port`(`3306` / `5432`). `h2` · `other` · `none` 이면
   공백. 모든 곳의 `DB_PORT` fallback 이므로 PostgreSQL 프로젝트가 3306 을 넘겨받지 않는다.
 - `{{DB_COMPOSE_FILE}}` — `setup.sh` 의 호스트 실행 경로에서 DB **만** 담은 compose 파일: 6 단계 `none` 이면
@@ -499,10 +561,13 @@ infra 가 선택을 따르게 하는 셋:
     안전 검사(detach 는 데이터를 남긴다, create 는 아무것도 지우지 않는다, descriptor 텍스트는 길이 제한 없음)는
     지우지 않는다.
 - **`emit` 지시** — `emit` 을 가진 키·capability 는 라이브러리 기본값이 비어 있어도 반드시 써야 하는 설정을
-  지정한다. `secured_mcp` 는 `scopes-supported: [mcp.read, mcp.write, mcp.admin]` 과
-  `bearer-methods-supported: [header]` 를 요구한다. `SecurityConfig` 가 정확히 그 세 스코프 이름으로 게이팅하므로,
-  광고하지 않으면 클라이언트가 무엇을 요청해야 할지 알 수 없는 디스커버리 문서를 내보내게 된다.
-  빠뜨리면 `ResourceServerOnlyTest` 가 실패한다.
+  지정한다. `secured_mcp` 는 `authorization-servers: ["${OAUTH_ISSUER_URI}"]`,
+  `scopes-supported: [mcp.read, mcp.write, mcp.admin]`, `bearer-methods-supported: [header]` 를 요구한다.
+  `SecurityConfig` 가 정확히 그 세 스코프 이름으로 게이팅하므로, 광고하지 않으면 클라이언트가 무엇을 요청해야
+  할지 알 수 없는 디스커버리 문서를 내보내게 된다. 이 둘을 빠뜨리면 `ResourceServerOnlyTest` 가 실패한다.
+  **`authorization-servers` 가 빠진 것은 어떤 테스트도 잡지 못한다** — 그 테스트는 값을 직접 주입한다 — 하지만
+  그 줄이 없으면 디스커버리 문서에 `authorization_servers` 자체가 없고(실측), 클라이언트가 토큰을 어디서 받는지
+  찾지 못하며, 그 값을 issuer 와 비교하는 생성 CI/deploy 스모크 단계가 실패한다.
 - **fragment bundle** — `fragment_bundle` 을 가진 capability 는 `templates/fragments/<dir>/` 전체를 한 번에
   내보낸다. 규칙 4개, 각각 단일 fragment 의 정반대다:
   - 각 멤버는 자기 `to:` 에 따라 `src/<main|test>/java/{{PKG_PATH}}/<sub-package>/` 로 간다.
@@ -520,6 +585,8 @@ infra 가 선택을 따르게 하는 셋:
   **용도**에 따라 다르다: **데이터 접근**용 DataSource 는 `init/01-schema.sql`(`items` 테이블)을 받고,
   **jdbc module-store** 만 받치는 DataSource 는 받지 않는다(Protean 이 자체 store 테이블을 만든다) — items init 을
   생략한다. H2 데이터 접근: `schema.sql`. existing/other: 없음.
+  **프로비저닝 DB**(step 7, docker)는 같은 벤더 compose 템플릿과 아래의 같은 파일 이름 규칙을 쓰고, 그 `init/` 에는
+  `00-provision-admin.sql` 만 둔다.
   ⚠ **그 파일 이름은 6 단계가 `none` 일 때만이다.** `container` 이상에서는 `docker-compose.yml` 이 앱의
   파일이므로, 같은 `templates/db/*` compose(와 그 `init/`)를 **`docker-compose.db.yml`** 로 쓴다 — `setup.sh` 가
   호스트 실행 경로에서 띄우는 파일이다(`{{DB_COMPOSE_FILE}}`). 오버레이는 그 역할을 할 수 없다: `app` 서비스를
@@ -529,6 +596,9 @@ infra 가 선택을 따르게 하는 셋:
   그 오버레이는 `init/` 마운트를 갖지 않는다(디렉터리 바인드가 엔트리포인트를 깨뜨리는 이유는 그 파일의
   주석에 있다) — seed SQL 이 필요하면 파일 하나를 직접 마운트한다. 둘은 같은 호스트 포트를 쓰므로 README 에
   둘 중 하나만 띄운다고 적는다.
+  **프로비저닝 전용 DB 에는 오버레이를 쓰지 않는다.** 오버레이는 `DB_*` 를 앱 컨테이너에 배선하는 파일인데 이
+  프로젝트는 그 값을 읽지 않는다. `docker-compose.db.yml` 만 쓰고, 오버레이가 없는 다른 프로젝트처럼
+  `[OPTIONAL local-db]` 블록을 지운다(인프라 ≥ `container` 에서의 auto-provision 은 step 8 의 경고 참고).
 - **배포 인프라 (6 단계)** — 고른 수준에 따라 `templates/infra/` 에서 복사하며 파일명을 바꾼다:
   `Dockerfile.template` → `Dockerfile`, `dockerignore.template` → `.dockerignore`,
   `gitattributes.template` → `.gitattributes`, `env.example.template` → `.env.example`,
@@ -582,23 +652,39 @@ infra 가 선택을 따르게 하는 셋:
   - **사람만 할 수 있는 일을 알려줄 것**: `git update-index --chmod=+x gradlew setup.sh`(`.gitattributes` 가
     고칠 수 없는 mode 비트), 그리고 `full` 에서는 `docs/secrets.md` 에 적힌 Actions Secrets/Variables 등록
     (`DEPLOY_RUNNER_NAME` 포함).
-- **프로비저닝 admin (D5)** — `worker.db.auto-provision=true` 이고 DB 가 docker 로 관리될 때,
-  `init/00-provision-admin.sql` 을 생성해 `worker.db.admin-username`/`admin-password` 계정을 만든다. MySQL 은
-  CREATE DATABASE/USER + GRANT, Postgres 는 CREATE SCHEMA/ROLE — 그래야 배포 시점에 프로비저닝이 동작한다.
-  비밀번호는 `secret: true` 키다: 이 docker 경로에서는 `${WORKER_DB_ADMIN_PASSWORD:{{ADMIN_PW}}}`(init SQL 과
-  일치해야 하는 생성된 일회용 값), 기존 서버에서는 fallback 없는 `${WORKER_DB_ADMIN_PASSWORD}` 로 쓴다.
-  6 단계가 `container` 이상이면 sidecar 오버레이에는 `init/` 마운트가 없다: 그 파일의
-  `[OPTIONAL auto-provision]` 단일 파일 마운트 줄의 주석을 푼다. 그러지 않으면 계정이 거기에 만들어지지 않는다.
-  기존 서버라면 대신 `db-vendors.yaml` 의 `provision_admin` 아래 문장을 **그대로** 출력한다 — GRANT 를 직접
-  지어내지 않는다 — 그 경고도 함께: MySQL 에서 이 계정은 인스턴스의 모든 스키마에 닿으므로 프로비저닝 전용
-  인스턴스에 두어야 한다. 대상 DB 에 존재하지 않는 admin 자격증명을 절대 남기지 말 것.
+- **프로비저닝 admin (D5)** — `worker.db.auto-provision=true` 이면 step 7 서브플로우가 정한 것을 쓴다:
+  `protean.worker.db.dialect`, `admin-url`, `admin-username`, 그리고 비밀번호는 자리표시로 — docker 경로에서는
+  `${WORKER_DB_ADMIN_PASSWORD:{{ADMIN_PW}}}`(init SQL 과 일치해야 하는 생성된 일회용 값), 기존 서버에서는 fallback
+  없는 `${WORKER_DB_ADMIN_PASSWORD}`(그 env 이름은 `{{SECRET_ENVS}}` 에 들어간다). docker 의 fallback 은 step 7 의
+  `secret: true` 규칙에 대한 단 하나의 의도된 예외다: 값을 입력받지 않고 여기서 생성하며, init SQL 이 같은
+  리터럴을 갖는 일회용 docker 데이터베이스만 연다 — docker DataSource 의 `{{PW}}` 와 같은 위상이다.
+  docker ⇒ 벤더의 `init_template` 으로 `init/00-provision-admin.sql` 을 DB compose 파일 옆에 생성한다. 거기서 주는
+  권한은 실측한 최소치다(MySQL: DB 수준 권한 + CREATE USER, PostgreSQL: CREATEROLE + 그 database 의 CREATE) —
+  `ALL` 로 넓히지 말고, PostgreSQL 의 `GRANT CREATE ON DATABASE` 줄을 빼지도 말 것: 없으면 첫 scope 가
+  "permission denied for database" 로 실패한다.
+  existing ⇒ 아무것도 생성하지 않는다. `provision_admin.<vendor>.statements` 를 그 `warning` 과 함께 **그대로**
+  출력한다. MySQL 이고 사용자가 인스턴스를 함께 쓴다고 답했으면 대신 `shared_instance.statements` 를 `limits`
+  **전부**와 함께 출력한다. GRANT 를 직접 지어내지 말고 limits 를 줄이지도 말 것 — 성립하지 않는 부분까지 포함해
+  실측한 내용이다. 대상 DB 에 존재하지 않는 admin 자격증명을 절대 남기지 말 것.
+  이 프로젝트가 sidecar 오버레이도 쓴다면(자기 docker DataSource 가 있을 때) 그 오버레이에는 `init/` 마운트가
+  없다: 그 파일의 `[OPTIONAL auto-provision]` 단일 파일 마운트 줄의 주석을 푼다. 그러지 않으면 계정이 거기에
+  만들어지지 않는다.
 - **scope seed + 배포 안내 (auto-provision)** — `application.yml` 의 `protean.worker.db.scopes` 에 최소 하나의
   seed scope(예: `[default]`)를 설정해, 모듈이 바인딩할 ACTIVE scope 가 있게 한다. README 의 배포 절에는
   모든 모듈 배포가 seed 된/ACTIVE scope 를 지목하는 **`scope`** 를 반드시 넘겨야 한다는 점(deploy-arg /
   `module.yaml` 의 `scope:`)을 보여주고, scope admin 표면을 문서화한다(`protean.scope_*` MCP 툴 +
   `/platform/scopes` REST: create/open/close/detach/destroy. destroy 는 `worker.db.allow-destroy` +
-  `confirm=<name>` 필요). 패킹도 적는다: 같은 scope 의 모듈은 `modules-per-worker`(128)까지 worker 를 공유하며,
+  `confirm=<name>` 필요). README 예시가 추측이 되지 않도록 형태를 적어 둔다(0.0.2 실측): 배포 인자는 `id` /
+  `version` / `controller` 옆 최상위의 `"scope":"<name>"` 이고, REST 는 `GET /platform/scopes`, 본문
+  `{"name":"<name>"}` 의 `POST /platform/scopes`, `POST /platform/scopes/<name>/close|open|detach`,
+  `POST /platform/scopes/<name>/destroy?confirm=<name>` 이다. scope 생성은 등록(ACTIVE)만 한다 — 아래 (1) 참고.
+  패킹도 적는다: 같은 scope 의 모듈은 `modules-per-worker`(128)까지 worker 를 공유하며,
   엄격한 격리를 원하면 1 로 설정한다.
+  README 가 더 말해야 하는 것이 둘 있다. 기동 시점에는 아무것도 알려 주지 않기 때문이다. (1) 프로비저닝은
+  **게으르다** — protean 은 scope 에 처음 배포할 때 admin 연결을 열므로, 틀린 admin URL · 빠진
+  `WORKER_DB_ADMIN_PASSWORD` · 빠진 권한은 기동 로그가 아니라 그때 드러난다. (2) scope 가 가져서는 안 되는 이름
+  (`provision_admin.forbidden_scope_names` 에 값을 채운 것, 기존 서버라면 이미 있는 모든 database · schema ·
+  계정 · role 이름까지) — seed 목록은 step 8 에서 검사했지만, 나중에 admin API 로 만드는 scope 는 검사하지 않는다.
 - **wrapper** — 새 디렉토리에서 `gradle wrapper --gradle-version 8.14.5` 로 준비한다(또는 기존 것을 복사).
 - **`settings.gradle`**(항상) — `templates/settings.gradle.template` 에서. 아무것도 이 파일을 참조하지 않아
   빠뜨리기 쉬운데, 잃는 것은 `rootProject.name` 만이 아니다: **foojay toolchain resolver** 가 여기 들어 있고
@@ -619,8 +705,8 @@ infra 가 선택을 따르게 하는 셋:
   `existing`/`other` 인 경우 — 외부 DB 프리플라이트를 켠다: `DB_PASSWORD` 존재, `DB_HOST` 가 조용히
   `localhost` 로 떨어지지 않는지, TCP 프로브, 그리고 DDL 을 실행하는 도구가 없다는 안내.
   `docker-compose.app.yml.template` 이 "setup.sh 의 검사"라고 말할 때 가리키는 것이 이 블록이므로 둘이
-  어긋나면 안 된다), `{{HAS_DB_DOCKER}}`(데이터 접근 또는 jdbc-store DataSource 가
-  선택되고 연결 방식이 docker), `{{ISOLATION}}`(격리 모드 — `container` 일 때 스크립트가 Docker 를 확인한다),
+  어긋나면 안 된다), `{{HAS_DB_DOCKER}}`(데이터 접근, jdbc-store DataSource 또는 step 7 의
+  프로비저닝 DB 가 선택되고 연결 방식이 docker), `{{ISOLATION}}`(격리 모드 — `container` 일 때 스크립트가 Docker 를 확인한다),
   그리고 sidecar 3종 `{{WORKER_RUNTIME}}`(`embed`|`sidecar`. in-process 면 `embed`), `{{SIDECAR_JAR}}`,
   `{{SIDECAR_IMAGE}}`, `{{SIDECAR_SHARED_API}}`(미설정 시 각각 공백 — 그러면 스크립트가 이 트랙에 필요한
   아티팩트를 확인하고, `runtime=sidecar` 아래에서는 bootJar 빌드를 건너뛴다)를 채운다. `{{OAUTH}}`
@@ -762,8 +848,9 @@ Docker 도 필요 없다. 그래서 실패는 기계 탓이 아니라 생성물 
 
 ### DDL 은 사람이 실행한다
 
-DDL 을 실행해 주는 도구는 없다: `protean.scope_create` 는 worker 격리를 위한 scope 별 데이터베이스를
-프로비저닝하는 것이고(`worker.db.auto-provision` 이 필요하다), `debug.evaluate` 는 중단된 브레이크포인트를
+DDL 을 실행해 주는 도구는 없다: `protean.scope_create` 는 worker 격리를 위한 scope 를 등록하는 것이고
+(`worker.db.auto-provision` 이 필요하다. 그 scope 의 빈 데이터베이스와 계정은 거기에 처음 배포할 때 만들어진다),
+`debug.evaluate` 는 중단된 브레이크포인트를
 요구한다. `<mod>-ddl.sql` 을 산출물로 생성하고, 그 헤더에 **중복 검출을 강제하는 것은 유니크 키뿐**이라고
 적는다. 모듈이 미리 읽어보는 대신 `DuplicateKeyException` 을 잡기 때문이다.
 

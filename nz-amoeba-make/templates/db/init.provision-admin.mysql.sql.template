@@ -4,11 +4,17 @@
 -- Name this so it sorts BEFORE any data init (e.g. 00-provision-admin.sql). Live-demo credentials — not for prod.
 --
 -- ★ WHY *.* AND WHY THAT MEANS "THIS INSTANCE ONLY". protean names each scope database and its account after the
--- scope itself (no prefix) and grants the scope account ALL on it, so the admin must hold those privileges on any
--- database name a scope could take. That makes it able to read and change EVERY schema on the instance. Fine for
--- this throwaway sidecar; on a real server use an instance that exists for provisioning only (db-vendors.yaml
--- `provision_admin`). The password below is the generated throwaway that application.yml carries as the
+-- scope itself (no prefix) and grants the scope account ALL on it, so the admin must hold every database-level
+-- privilege on any database name a scope could take. That makes it able to read and change EVERY schema on the
+-- instance. Fine for this throwaway sidecar; on a real server use an instance that exists for provisioning only
+-- (db-vendors.yaml `provision_admin`, which also carries the shared-instance fallback).
+-- ★ WHY A LIST AND NOT `ALL`. These are the database-level privileges plus CREATE USER — exactly what protean's
+-- six statements need (measured on MySQL 8.4). ALL would add SHUTDOWN, FILE, the SET GLOBAL family and every
+-- dynamic privilege, none of which provisioning uses. Keep this list identical to `provision_admin.mysql.statements`.
+-- The password below is the generated throwaway that application.yml carries as the
 -- ${WORKER_DB_ADMIN_PASSWORD:...} fallback.
 CREATE USER IF NOT EXISTS '{{ADMIN_USER}}'@'%' IDENTIFIED BY '{{ADMIN_PW}}';
-GRANT ALL PRIVILEGES ON *.* TO '{{ADMIN_USER}}'@'%' WITH GRANT OPTION;
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, REFERENCES, INDEX, ALTER, CREATE TEMPORARY TABLES,
+  LOCK TABLES, EXECUTE, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, EVENT, TRIGGER, CREATE USER
+  ON *.* TO '{{ADMIN_USER}}'@'%' WITH GRANT OPTION;
 FLUSH PRIVILEGES;

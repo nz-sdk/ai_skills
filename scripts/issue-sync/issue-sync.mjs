@@ -47,7 +47,9 @@ const HTTP_EASY = {
 function easyError(msg) {
   const s = String(msg || '');
   if (/MB 초과/.test(s)) { const m = /([\d.]+MB) — ([\d.]+MB) 초과/.exec(s); return m ? `파일이 너무 큽니다(${m[1]} · 최대 ${m[2]})` : '파일이 너무 큽니다'; }
-  const m = /\b(Jira|GitHub)\b[^\n]*?\b([1-5]\d\d)\b/.exec(s);
+  // 상태 코드는 「Jira POST /rest/api/3/issue/TEST1-129/comment 400: …」 · 「GitHub 첨부 파일 내려받기 404 (…)」 처럼
+  // 경로 · 설명 뒤에 띄어 쓰고 「:」 · 「 (」 · 끝이 온다. 경로 안의 숫자(Jira 키 TEST1-129 · 이슈 번호 /issues/404)를 코드로 읽지 않는다.
+  const m = /\b(Jira|GitHub)\b[^\n]*? ([1-5]\d\d)(?=:| \(|$)/.exec(s);
   if (m) {
     const code = Number(m[2]);
     return HTTP_EASY[code] || (code >= 500 ? `${m[1]} 쪽에 일시적인 문제가 있습니다` : '처리하지 못했습니다');

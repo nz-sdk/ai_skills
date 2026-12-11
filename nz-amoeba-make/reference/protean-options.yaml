@@ -161,6 +161,10 @@ groups:
         build_deps:
           - "implementation 'org.springframework.boot:spring-boot-starter-security'"
           - "implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'"
+          # jwt() for ResourceServerOnlyTest#everyAdminRestWriteNeedsTheAdminScope — a token of a chosen scope
+          # through the real chain while the issuer stays unreachable. db_query_tools' QueryToolsMcpEndToEndTest
+          # uses it too; that test is emitted only with this key.
+          - "testImplementation 'org.springframework.security:spring-security-test'"
         requires_when:
           - when: [protean.mcp.authorization.resource]
             needs: spring.security.oauth2.resourceserver.jwt.issuer-uri
@@ -919,13 +923,12 @@ capabilities:
         - { src: query/LivePostgresQueryTest.java.template,       to: test }
         - { src: query/LiveOracleQueryTest.java.template,         to: test }
         - { src: query/LiveSqlServerQueryTest.java.template,      to: test }
-    # jwt() for QueryToolsMcpEndToEndTest, which drives the real /platform/mcp through the security chain. Harmless
-    # when that member is skipped (no secured_mcp).
+    # jwt() for QueryToolsMcpEndToEndTest comes from protean.mcp.authorization.resource's build_deps — that member
+    # is emitted only with the key, so it is not repeated here (one line per dependency).
     # networknt because query/QueryFixtures imports com.networknt.schema.* to check the tools' output against their
     # declared schema. Without interface_spec_validator nothing else puts it on the compile path — strict-schema
     # adds it runtimeOnly. Same jar, same scope rule as interface_spec_validator: ONE line, implementation wins.
     build_deps:
-      - "testImplementation 'org.springframework.security:spring-security-test'"
       - "implementation 'com.networknt:json-schema-validator:1.5.9'"
     options:
       - key: amoeba.db-query.default-rows
@@ -1064,7 +1067,9 @@ capabilities:
     note: >-
       Guards the MCP surface ONLY. protean calls authorize() from exactly one place (McpDispatcher), so the
       /platform/** admin REST controllers are a SECOND deploy path that never reaches this bean — gate those in
-      the security filter chain itself (secured_mcp's SecurityConfig does, by HTTP method). Since protean 0.0.2 the
+      the security filter chain itself. secured_mcp's SecurityConfig holds every REST write to mcp.admin, the scope
+      this policy gives CUSTOM, so a config / shared-lib / scope write costs the same on both paths; keep the two in
+      step when you change either. Since protean 0.0.2 the
       dispatcher also asks READ for resources/read, resources/subscribe and resource completion/complete, with a
       null moduleId for module-less resources — a policy that keys on moduleId must handle null.
   - id: interface_spec_validator
@@ -1481,7 +1486,8 @@ capabilities:
       NOT a code fragment — a runtime surface active under auto-provision. MCP tools protean.scope_{list,get,
       create,open,close,detach,destroy} (always listed under mcp.enabled, gated at call time) + REST
       /platform/scopes/*. Operators create/close/reopen scopes, detach (data-safe) or destroy (needs allow-destroy
-      + confirm=<name>). Document in README, don't generate code.
+      + confirm=<name>). Document in README, don't generate code. With secured_mcp the REST writes need mcp.admin
+      (SecurityConfig); over MCP the scope_* writes are CUSTOM, which the `authorizer` policy also puts on mcp.admin.
   - id: module_store_dialect
     title: Custom module-store dialect (ModuleStoreDialect SPI)
     requires: [protean.module-store.backend=jdbc]

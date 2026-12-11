@@ -528,8 +528,8 @@ inert 이므로 하나도 묻지 않는다. `scopes` 를 비워 답하면 `[defa
   capability 를 **고르지 않았으면** **경고**한다: `SecurityConfig` 는 `mcp.read` / `mcp.write` / `mcp.admin` 중
   하나만 있는 토큰이면 `/platform/mcp` 로 들여보내고, protean 의 기본 authorizer 는 모든 동작을 허용한다 — 그래서
   읽기 전용 토큰이 MCP 로 모듈을 배포·변경·삭제할 수 있다(실측: `mcp.read` 만 가진 토큰으로 모듈이 `ACTIVE` 까지
-  배포됐다). (관리 REST 경로는 메서드별 scope 를 따로 검사한다. MCP
-  전송만 authorizer 에 기댄다.) `authorizer` 추가를 권한다. 차단이 아니라 경고다: 토큰을 가진 사람이 모두 믿을
+  배포됐다). (관리 REST 쓰기는 authorizer 와 상관없이 `SecurityConfig` 가 `mcp.admin` 을 요구한다. MCP 전송만
+  authorizer 에 기댄다.) `authorizer` 추가를 권한다. 차단이 아니라 경고다: 토큰을 가진 사람이 모두 믿을
   만한 샘플이라면 없이 갈 수 있다. 그때 README 는 그 사실을 적는다 — 두 번째 경고문과 Security 절의 「no
   `ModuleActionAuthorizer` was generated」 문단을 쓴다.
 - **서버 쪽 read-only 층이 없는 쿼리 도구** — `db_query_tools` 를 골랐고 4 단계 vendor 가 `h2` 또는 `other`(SQL
@@ -660,6 +660,8 @@ infra 가 선택을 따르게 하는 셋:
   프로젝트별 정책이 아니라 구조적 보증을 단정하는 테스트라 이름을 바꿀 근거가 없다. 현재는
   `protean.mcp.authorization.resource` → `ResourceServerOnlyTest` 하나이며, 이 앱이 **토큰을 검증만 하고 발급하지
   않는다**는 것을 못박는다 — 앱이 *갖고 있지 않은 것*에 있는 보증이라 main 소스를 아무리 읽어도 확인할 수 없다.
+  관리 REST 쓰기가 모두 `mcp.admin` 을 요구한다는 것(그 경로는 authorizer 를 거치지 않는다)도 못박는다. 이것에
+  `spring-security-test` 가 필요해서 그 키의 `build_deps` 에 들어 있다.
 - **동반 테스트(companion test)** — 단일 fragment 의 레코드는 모두 **`companion_test`** 도 가진다. 그 fragment 의
   단위 테스트 `templates/fragments/<Fragment>Test.java.template` 을 `src/test/java/{{PKG_PATH}}/` 로 내보내되,
   `test_fragment` 와 반대로 **fragment 와 함께 rename** 한다 — `ExampleAuthorizer` 가 `ScopePolicy` 가 되면 테스트는

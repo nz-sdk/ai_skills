@@ -51,6 +51,7 @@ dependencies {
     // lines below are only the manual fallback. Do not emit both (duplicate dependency lines).
     // implementation 'org.springframework.boot:spring-boot-starter-security'
     // implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
+    // testImplementation 'org.springframework.security:spring-security-test'   // ResourceServerOnlyTest's jwt()
     // GENERATOR: the ★ paragraph below is part of this block — it goes when the block goes.
     // ★ NEVER add spring-boot-starter-oauth2-authorization-server here. This app is a Resource Server: it
     // VERIFIES tokens issued elsewhere. Making it issue its own would put the signing key inside /platform/mcp,

@@ -531,8 +531,8 @@ Check, and fix or stop on each:
   `authorizer` capability is **not** selected, **warn**: `SecurityConfig` lets a token carrying any of
   `mcp.read` / `mcp.write` / `mcp.admin` through to `/platform/mcp`, and protean's default authorizer allows
   every action — so a read-only token can deploy, update and delete modules over MCP (measured: a token carrying
-  only `mcp.read` deployed a module to `ACTIVE`). (The admin REST paths keep
-  their own per-method scopes; only the MCP transport rests on the authorizer.) Recommend adding `authorizer`.
+  only `mcp.read` deployed a module to `ACTIVE`). (Every admin REST write needs `mcp.admin` in `SecurityConfig`
+  regardless; only the MCP transport rests on the authorizer.) Recommend adding `authorizer`.
   Warning, not blocking: a sample whose every token holder is trusted may go without. The README then says so —
   write its second warning and the Security paragraph for "no `ModuleActionAuthorizer` was generated".
 - **query tools without a server-side read-only layer** — if `db_query_tools` is selected and the step 4 vendor is
@@ -661,7 +661,8 @@ Engine:
   guarantee, not a project-specific policy, so there is nothing to rename it after. Today that is
   `protean.mcp.authorization.resource` → `ResourceServerOnlyTest`, which pins that this app **verifies tokens and
   never issues them** — a guarantee that lives in what the app does not carry, so no reading of the main sources
-  can confirm it.
+  can confirm it — and that every admin REST write takes `mcp.admin` (that path never reaches the authorizer). The
+  latter needs `spring-security-test`, which is why the key's `build_deps` carry it.
 - **companion tests** — every single fragment's record also carries **`companion_test`**: its unit test,
   `templates/fragments/<Fragment>Test.java.template`, emitted to `src/test/java/{{PKG_PATH}}/` and — the opposite
   of `test_fragment` — **renamed with the fragment**: when `ExampleAuthorizer` becomes `ScopePolicy`, the test

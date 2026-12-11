@@ -148,6 +148,10 @@ of database provisioning **and** of worker packing. (These are DB tenants — un
 
   `destroy` drops the scope's data and needs `protean.worker.db.allow-destroy: true` **plus** `confirm=<name>`.
   `detach` is data-safe and always allowed. Undeploying a module never tears a scope down.
+  <!-- [OPTIONAL secured MCP] Keep the next sentence only when protean.mcp.authorization.resource is set. -->
+  These REST writes need a token carrying **`mcp.admin`**; `mcp.read` or `mcp.write` can list scopes but not change
+  them ([§Security](#security)).
+  <!-- [/OPTIONAL secured MCP] -->
 - **Creating a scope only registers it.** Its database and account appear at the **first deploy into it** — and
   protean opens the admin connection again **at every restart**, to bring the deployed modules back. So a wrong
   `protean.worker.db.admin-url`, a missing or wrong `WORKER_DB_ADMIN_PASSWORD`, or a missing grant never shows
@@ -401,8 +405,7 @@ carrying `mcp.read`, `mcp.write` or `mcp.admin`:
 |---|---|
 | `/platform/mcp` (every MCP tool) | any of the three — what each tool may then do is decided below |
 | `GET /platform/**` (`/platform/modules`, `/platform/scopes`, …) | `mcp.read` or `mcp.write` |
-| `POST`/`PUT`/`PATCH`/`DELETE /platform/modules/**` | `mcp.admin` — this REST path never reaches an authorizer |
-| other writes (`/platform/scopes/**`, config, shared libs) | `mcp.write` |
+| `POST`/`PUT`/`PATCH`/`DELETE /platform/**` — modules, scopes, config, shared libs | `mcp.admin` — this REST path never reaches an authorizer |
 
 <!-- [authorizer ONLY] GENERATOR: keep this paragraph only when the `authorizer` capability was selected, and
      name the authorizer class you actually emitted here and everywhere else in this README — single fragments
@@ -410,7 +413,7 @@ carrying `mcp.read`, `mcp.write` or `mcp.admin`:
      capability delete it and keep the paragraph after it instead. -->
 Over MCP, the `ModuleActionAuthorizer` bean decides each `ModuleAction` on top of that: `READ` needs `mcp.read`
 (or `mcp.write`), `DEPLOY`/`UPDATE`/`DELETE`/`APPROVE` need `mcp.write`, and `CUSTOM` — config, shared-lib and
-scope writes, consumer tools — needs `mcp.admin`.
+scope writes, consumer tools — needs `mcp.admin`, the scope the same writes take over REST.
 <!-- [/authorizer ONLY] -->
 
 <!-- GENERATOR: keep this paragraph only when the `authorizer` capability was NOT selected. -->

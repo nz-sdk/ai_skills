@@ -14,7 +14,7 @@
 #   both paths. That is why it uses neither `services:` nor `--network host`, but a job-scoped user-defined
 #   network plus container names (see the image job's comment).
 #
-# Job graph, rationale, runner registration: docs/ci-cd.md
+# Job graph, rationale, runners: docs/ci-cd.md
 # =====================================================================
 name: CI
 
@@ -73,9 +73,9 @@ jobs:
       # failure reads `Permission denied`, which hides the cause.
       - run: chmod +x ./gradlew
 
-      # `build` = test + bootJar. Every test is offline: no database and no reachable Authorization Server
-      # (ResourceServerOnlyTest uses RANDOM_PORT and an unreachable issuer), so there are no port collisions
-      # whether the runner is a container or a binary on the host.
+      # `build` = test + bootJar. Every test is offline: no database and no reachable Authorization Server, and
+      # none binds a fixed port (on a secured sample ResourceServerOnlyTest uses RANDOM_PORT and an unreachable
+      # issuer), so there are no port collisions whether the runner is a container or a binary on the host.
       # The bootJar is built (so packaging is checked) but NOT uploaded — it goes away with the runner. Uploading
       # it (~35 MB per commit) once filled the org's Actions storage quota. See docs/ci-cd.md "Artifact retention".
       - name: Build and test
@@ -149,6 +149,7 @@ jobs:
       #   ⇒ the job stays hermetic, at the cost of NOT verifying that a real token passes.
       #   The same value feeds the app's env and the smoke expectation — changing only one would make the
       #   smoke self-evident.
+      #   Read only when SECURED_MCP is 'true': an unsecured sample passes no issuer and skips those smokes.
       EXPECTED_ISSUER: http://as.invalid:9300
       # ★ GENERATOR: fill the two values below. Do not prune this file by hand — its steps branch on them at run
       #   time, so the branch a project does not take stays as written. Delete only these two lines.
@@ -231,9 +232,9 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       # No `docker save` artifact: the runtime JDK image is ~500MB (the copied JDK alone is ~220MB, even after
-      # jmods removal) and the deploy job rebuilds from source
-      # anyway. To switch to a registry (GHCR), change `load: true` to `push: true` and add
-      # docker/login-action before this step — see docs/ci-cd.md, "Switching to a registry".
+      # jmods removal), and nothing after this job reads it — wherever this project runs, `docker compose up
+      # --build` builds its own image from source. To switch to a registry (GHCR), change `load: true` to
+      # `push: true` and add docker/login-action before this step — see docs/ci-cd.md, "Switching to a registry".
 
       - name: Run the image
         run: |
@@ -265,7 +266,8 @@ jobs:
           docker run -d --name "$PROBE_CT" --network "$NET" \
             --entrypoint sleep curlimages/curl:8.11.1 900
 
-      # Four smokes. Each catches one specific failure mode that is otherwise SILENT.
+      # Four smokes — (1) and (2) only on a secured control plane (SECURED_MCP), so an unsecured sample runs two.
+      # Each catches one specific failure mode that is otherwise SILENT.
       # All of them run inside the probe container.
       - name: Smoke
         run: |
@@ -330,9 +332,9 @@ jobs:
             echo "unsecured sample — discovery and no-token-401 smokes skipped (local demo only)"
           fi
 
-          # (3) Pin that this app is NOT an Authorization Server. A 200 here means someone re-added the AS
-          #     starter. This catches it even if build.gradle is restored afterwards, because
-          #     ResourceServerOnlyTest only inspects the TEST classpath.
+          # (3) Pin that this app is NOT an Authorization Server. A 200 here means someone added the AS starter.
+          #     This catches it even if build.gradle is restored afterwards: the unit-test check (a secured
+          #     sample's ResourceServerOnlyTest) only inspects the TEST classpath.
           for p in oauth-authorization-server openid-configuration; do
             code=$(probe -s -o /dev/null -w '%{http_code}' "$BASE/.well-known/$p" || true)
             [ "$code" = "404" ] || { echo "$p returned $code, expected 404 — the authorization server is back"; exit 1; }

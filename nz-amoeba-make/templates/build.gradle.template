@@ -30,8 +30,8 @@ java {
 
 dependencies {
     implementation '{{COORD}}:{{VERSION}}'
-    // Also module-facing (module_classpath `rest_mvc`): protean registers module routes at runtime, and module
-    // sources import @RestController/@GetMapping from here.
+    // Also module-facing (see the block below): protean registers module routes at runtime, and module sources
+    // import @RestController/@GetMapping from here.
     implementation 'org.springframework.boot:spring-boot-starter-web'
 
     // [OPTIONAL data-access] JDBC + the chosen vendor driver (host-bundled; modules are source-only).

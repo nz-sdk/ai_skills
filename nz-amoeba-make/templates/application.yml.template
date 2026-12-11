@@ -23,9 +23,11 @@ spring:
   # written explanation reaches the caller as a bare {"status":404,"error":"Not Found"} — the text is dropped and
   # nothing logs that it was.
   #
-  # A module cannot fix this from its own side: under the interface_spec_validator flow its controller is GENERATED
-  # (an @ExceptionHandler there is discarded on the next deploy), and a @RestControllerAdvice in the module is never
-  # collected because the module lives in a CHILD ApplicationContext.
+  # A module cannot fix this from its own side: a @RestControllerAdvice in the module is never collected, because
+  # the module lives in a CHILD ApplicationContext.
+  # GENERATOR: keep the next sentence only when interface_spec_validator was selected; delete this note either way.
+  # Nor can its controller: a module authored from an interface (amoeba.define_interface) gets a GENERATED
+  # controller, so an @ExceptionHandler there is discarded on the next deploy.
   #
   # Trade-off: error responses become application/problem+json (RFC 9457) app-wide, with the text under `detail`.
   mvc:

@@ -35,6 +35,7 @@
 
 ### 버그 수정
 
+* **scaffold-shadcn-app:** 점검 결과(#58) — `.claude` 등이 있는 폴더에서 create-vite 가 종료 코드 0 으로 조용히 취소되던 것을 폴더 판정 + 임시 폴더 생성 · 복사로 고치고 `--overwrite` 를 막는다. `package.json` 이 있으면 add-shadcn-existing 으로 보낸다. init 에 반영되지 않던 baseColor 질문을 빼고(색 · style 은 create-frontend §3), `-b` 에 `aria` · `ui-sdk` 를 더한다. `typescript` 는 `@latest` 로 올리지 않는다(typescript-eslint 가 TS 7 미지원). `npm view` 를 패키지별로 조회하고, description 에 배제 문구를 넣는다. 버전 0.1.1 ([#83](https://github.com/nz-sdk/ai_skills/pull/83))
 * **nz-amoeba-make:** `metadata.version` 을 0.5.1 로 올린다 — 아래 보안 수정(#73)이 들어간 판을 버전으로 가른다. 0.5.0 은 수정 전(#72)과 후(#73) 모두를 가리켰다 (GHSA-cmhf-8ffv-x4pq)
 * **nz-amoeba-make:** 생성물 보안 기본값 — `protean.bridge.auth-enabled: true` 를 선택과 무관하게 쓰고(8단계 검증 추가), 생성되는 deploy 워크플로는 이 저장소에 push 로 시작된 CI 성공에서만 배포한다, 제어면이 보호되지 않으면 `full` 을 내지 않는다 (GHSA-cmhf-8ffv-x4pq)
 * **dev-pc-setup:** 점검 결과(#62) — 점검 스크립트가 origin URL 의 자격을 가리고, `git ls-remote` 가 인증 창을 기다리지 않는다. `NODE_AUTH_TOKEN` 은 영구 변수의 gh 토큰 · 시스템 변수를 warn, 창에만 있는 gh 토큰을 info 로 내고, `~/.claude.json` 을 못 읽으면 `unknown`(?). Git Bash 는 PATH 의 git 옆에서도, people 키는 들여쓰기와 무관하게 찾는다. 문서: 셸 규칙(PowerShell 도구 · `powershell -Command` 감싸기), 전역 예외 둘과 위험, 승인 대상, 부트스트랩 경로, `MCP_TIMEOUT` 은 `settings.local.json` ([#69](https://github.com/nz-sdk/ai_skills/pull/69))

@@ -1,5 +1,33 @@
 # CI / CD
 
+<!-- ★ GENERATOR: this document is written for the `full` level of a SECURED app. At `container + CI` there is
+     no deploy.yml and no .github/runner/ (docs/secrets.md IS emitted, without its GitHub Actions half), so
+     [full ONLY] covers: the `Deploy` half of the diagram below (use the smaller diagram at the end of this note),
+     the `deploy.yml` row of the runner table, step 5 of "Switching to a registry", and the sections
+     "`deploy.yml`", "Pinning the deploy host — label + self-verification" and "Registering a self-hosted
+     runner" (with all its sub-sections), plus the paragraph "Also note both stacks use fixed container names…"
+     just before "The gradlew executable bit". Delete them and put this paragraph under "Two kinds of runner":
+       This project ships no runner kit and no deploy workflow. `push: main` and `workflow_dispatch` runs wait
+       for a self-hosted runner labelled `docker` — register one yourself (it must run with the Docker socket),
+       or change both `runs-on` expressions in `ci.yml` to `ubuntu-latest`. Pull requests always run hosted.
+     The `container + CI` diagram:
+         push:main ─┐
+                    ├─► CI ──► build-test ──► image
+         PR:main ───┘         (test gate)  (build + smoke)
+         workflow_dispatch ──► CI
+     Without MCP OAuth [OPTIONAL secured MCP]: in "Reproducing CI locally" delete the three lines after
+     `docker compose up -d --build` (the discovery curl and the two-line POST that expects 401), and replace
+     the "`image` — four smokes" section — everything from its heading down to, not including,
+     "### Switching to a registry" — with:
+       ## `image` — two smokes
+       This sample has no secured control plane, so two of the workflow's four smokes apply; `ci.yml` prints
+       that it skipped the other two (discovery, no-token 401).
+       | # | Check | Catches |
+       |---|---|---|
+       | 0 | `GET /` answers with any HTTP status | the app never came up |
+       | 3 | both AS metadata paths and `POST /oauth2/token` → 404 | someone adding an Authorization Server starter |
+     -->
+
 ```
   push:main ─┐
              ├─► CI ──► build-test ──► image ──┐
@@ -28,7 +56,8 @@ A bare string on one side changes how `runs-on` is parsed, so the two paths woul
 
 ## Because there are two paths, the workflow cannot depend on the runner's network model
 
-The self-hosted runner runs as a container (`myoung34/github-runner`) with `docker.sock` mounted. Containers a
+A self-hosted runner normally runs as a container (`myoung34/github-runner` is the usual image) with
+`docker.sock` mounted. Containers a
 job creates are **siblings** of the runner, not children: their ports open on the Docker host, which is *not*
 the runner container's `localhost`. Both `services:` port mapping and `--network host` assume
 "runner localhost == Docker host" and break.

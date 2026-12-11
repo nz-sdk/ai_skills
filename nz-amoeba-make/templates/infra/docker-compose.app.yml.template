@@ -23,6 +23,17 @@
 #     [OPTIONAL server DB]    keep all four DB_* lines for mysql / postgresql. For a typed "other" vendor keep
 #                             only DB_USER and DB_PASSWORD (the JDBC URL carries its own host and port). For h2
 #                             or no data access delete the whole block, comments included.
+#                             (A DataSource that only backs the jdbc module-store counts as a server DB here.)
+#     [OPTIONAL auto-provision]  keep only when protean.worker.db.auto-provision is true: the provisioning ADMIN
+#                             connection. Otherwise delete the block.
+#     [OPTIONAL provision-db network]  keep only when the provisioning database is the docker one
+#                             (docker-compose.db.yml). BOTH parts go together: the `networks:` list on the app
+#                             service and the top-level `networks:` at the end of the file.
+#     <<secret-envs>>         replace the marker line with one guarded line per secret env name of step 9
+#                             (setup.sh's SECRET_ENVS) other than WORKER_DB_ADMIN_PASSWORD, which the
+#                             auto-provision block already carries:
+#                               BRIDGE_SECRET: ${BRIDGE_SECRET:?set BRIDGE_SECRET in .env}
+#                             No such name ⇒ delete the marker and its comment.
 
 services:
   app:
@@ -100,6 +111,25 @@ services:
       #   deployment from silently using the generated demo password against a real server.
       DB_PASSWORD:           ${DB_PASSWORD:?set DB_PASSWORD in .env}
 
+      # [OPTIONAL auto-provision] — see the GENERATOR note at the top of this file. The block runs to
+      # WORKER_DB_ADMIN_PASSWORD.
+      # ★ The provisioning ADMIN connection: the account protean creates each scope's database and login with.
+      #   application.yml's fallback URL says `localhost`, which inside this container is the container itself,
+      #   so the URL is required here for the same reason DB_HOST is. With the docker provisioning database
+      #   (docker-compose.db.yml) the host is that database's container name — see .env.example.
+      #
+      #   ⚠ NEITHER VALUE IS CHECKED AT STARTUP. protean opens the admin connection at the first deploy into a
+      #   scope, and again at every restart to bring the deployed modules back. A wrong or missing value starts
+      #   the app cleanly; then the first deploy fails, or after a restart the log reads
+      #   `reconcile: recovered 0/N modules` and every module route answers 404. These guards are the early warning.
+      WORKER_DB_ADMIN_URL: ${WORKER_DB_ADMIN_URL:?set WORKER_DB_ADMIN_URL in .env. The application.yml fallback is a localhost URL, which inside this container means the container itself (see .env.example)}
+      WORKER_DB_ADMIN_PASSWORD: ${WORKER_DB_ADMIN_PASSWORD:?set WORKER_DB_ADMIN_PASSWORD in .env}
+
+      # Secrets application.yml reads with NO fallback (protean-options.yaml `secret: true`). The binder leaves an
+      # unresolved ${NAME} in place as a literal string, so without the guard the app would start and present
+      # that literal as the secret.
+      # <<secret-envs>>
+
       # [db_query_tools ONLY] The query tools' dedicated read-only account. Empty = they use the DB_* account — no :?
       # guard on purpose: it is optional. GENERATOR: drop these lines with the capability.
       DB_QUERY_URL: ${DB_QUERY_URL:-}
@@ -114,6 +144,17 @@ services:
       # The deployed-module store (PROTEAN_MODULESTORE_DIR). Lose it and every deployed module is gone.
       - {{NAME_KEBAB}}-modules:/var/lib/protean/modules
 
+    # [OPTIONAL provision-db network] — see the GENERATOR note at the top of this file.
+    # Joins the app to the docker provisioning database's own compose network, so the admin URL — and the URL
+    # protean derives from it for every scope — can name that database's container. Its port is published on the
+    # host's loopback only, which a container cannot reach. `default` stays listed: naming any network drops the
+    # implicit one.
+    # ★ The network is EXTERNAL: start the database first (docker compose -f docker-compose.db.yml up -d --wait),
+    #   or compose stops with "network {{NAME_KEBAB}}-db_default declared as external, but could not be found".
+    networks:
+      - default
+      - provision-db
+
     # healthcheck is INHERITED from the Dockerfile's HEALTHCHECK. Do not restate it here — compose's CMD-SHELL
     # is /bin/sh (dash), where the bash-only /dev/tcp trick fails silently.
     logging:
@@ -124,3 +165,9 @@ services:
 
 volumes:
   {{NAME_KEBAB}}-modules:
+
+# [OPTIONAL provision-db network] — the other half of the block on the app service.
+networks:
+  provision-db:
+    external: true
+    name: {{NAME_KEBAB}}-db_default

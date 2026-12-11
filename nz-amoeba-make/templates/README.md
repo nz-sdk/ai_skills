@@ -61,8 +61,12 @@ fills from the option/vendor specs.
   `docker-compose.app.yml.template` → `docker-compose.yml`, `workflows/*` → `.github/workflows/*`,
   `runner/*` → `.github/runner/*`, `docs/*.md.template` → `docs/*.md`.
   - `docker-compose.local-db.{mysql,postgres}.yml.template` → `docker-compose.local-db.yml`, an **overlay**
-    that patches `depends_on` + `DB_HOST` onto the app service. It REPLACES `db/docker-compose.*` at this
-    level, because `docker-compose.yml` then belongs to the app. Never emit both under that name.
+    that patches `depends_on` + `DB_HOST` onto the app service, for the CONTAINER path. At this level
+    `docker-compose.yml` belongs to the app, so `db/docker-compose.*` is written as `docker-compose.db.yml`
+    (what `setup.sh` starts for the host-run path). Never emit the app and a database under the same name.
+    Not written for a provisioning-only database: there the app joins `docker-compose.db.yml`'s network.
+  - `docs/secrets.md` is emitted from `container` up; `docs/ci-cd.md` from `container + CI`; `deploy.yml` and
+    `runner/*` at `full` only. Each document says in its first comment what to prune below `full`.
   - Extra placeholders here: `{{NAME_KEBAB}}` (`{{NAME}}` with `_`→`-`; names containers, volumes and the
     compose project) and `{{REPO_URL}}` (`full` only).
   - ⚠ `{{...}}` is not always a placeholder: `workflows/ci.yml.template` contains

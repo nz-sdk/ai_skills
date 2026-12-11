@@ -44,8 +44,13 @@ COPY src/ src/
 RUN ./gradlew --no-daemon --console=plain bootJar
 
 # fat jar → flat classpath layout. Result: /layout/{BOOT-INF/classes,BOOT-INF/lib,META-INF,org}
+# The jar is looked up, not named: with `isolation.mode=container` build.gradle gives the bootJar the `boot`
+# classifier (protean-{{NAME}}-sample-boot.jar), and a fixed name would fail this step. bootJar alone builds no
+# `-plain` jar, but exclude it anyway so a later `build` in this stage cannot change which jar is picked.
 RUN mkdir -p /layout && cd /layout \
- && jar -xf /src/build/libs/protean-{{NAME}}-sample.jar \
+ && BOOT_JAR="$(ls /src/build/libs/*.jar | grep -v -- '-plain\.jar$' | head -n 1)" \
+ && [ -n "$BOOT_JAR" ] \
+ && jar -xf "$BOOT_JAR" \
  && rm -rf "$JAVA_HOME/jmods" "$JAVA_HOME/lib/src.zip"
 # ★ REMOVING jmods MUST HAPPEN IN THIS STAGE. The runtime stage COPYs this JDK, so deleting here actually
 #   shrinks the final image (~83MB). A `RUN rm` placed AFTER the COPY only stacks a whiteout layer while the
@@ -96,6 +101,7 @@ ENV SERVER_PORT={{PORT}} \
 #   uniform form equals protean.module-store.dir. PROTEAN_MODULE_STORE_DIR does NOT match (the extra underscore
 #   makes it a different key).
 #
+# [OPTIONAL secured MCP] GENERATOR: delete this paragraph when MCP OAuth was not selected.
 # ★ OAUTH_ISSUER_URI gets no default ON PURPOSE. This app is a Resource Server: the value is the EXTERNAL
 #   Authorization Server's issuer identifier, which only the operator knows. Unset → SecurityConfig refuses to
 #   start, which is the correct behaviour for an RCE surface. A WRONG value starts perfectly and 401s every
@@ -104,6 +110,9 @@ ENV SERVER_PORT={{PORT}} \
 EXPOSE {{PORT}}
 VOLUME ["/var/lib/protean/modules"]
 
+# [OPTIONAL secured MCP] GENERATOR: without MCP OAuth replace everything from here down to the HEALTHCHECK
+#   line with one sentence — "Unsecured sample: healthy as soon as it answers HTTP at all (the probe requests /
+#   and accepts any status line)." — and leave the HEALTHCHECK itself untouched.
 # /platform/modules cannot be used as the probe: SecurityConfig chain @Order(1) locks GET /platform/** behind
 # SCOPE_mcp.read|write, so an unauthenticated request is 401.
 #
@@ -114,9 +123,11 @@ VOLUME ["/var/lib/protean/modules"]
 #   It also happens to test the thing that matters: whether an MCP client can discover where to get a token.
 #   (There is no actuator in this app.) ResourceServerOnlyTest pins both states — this one 200, that one 404.
 #
-# ★ GENERATOR: {{OAUTH}} below is 'true' when protean.mcp.authorization.resource is set. Without it that
-#   document does not exist (404 forever → permanently unhealthy), so an unsecured sample is healthy as soon as
-#   it answers HTTP at all.
+# ★ The first test in the CMD below compares a flag filled at generation: 'true' when
+#   protean.mcp.authorization.resource is set. Without it that document does not exist (404 forever →
+#   permanently unhealthy), so an unsecured sample is healthy as soon as it answers HTTP at all.
+#   (GENERATOR: this comment names no token on purpose — a substituted token inside a sentence reads as
+#   "false below is 'true' when…".)
 HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 \
   CMD bash -c 'if [ "{{OAUTH}}" = "true" ]; then p=/.well-known/oauth-protected-resource; want=" 200"; else p=/; want="^HTTP/"; fi; \
       exec 3<>/dev/tcp/127.0.0.1/${SERVER_PORT:-{{PORT}}} && \

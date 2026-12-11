@@ -1,10 +1,13 @@
-# DB sub-flow spec — used when the `data_access` capability is selected (in-process only).
+# DB sub-flow spec — used when the `data_access` capability is selected (in-process only), and by the STORE-DB
+# sub-flow of SKILL.md step 7 when `protean.module-store.backend=jdbc` has no data-access DataSource to reuse
+# (same questions and the same spring.datasource; no `items` init, and it does not force in-process).
 # The PROVISIONING DB of worker/container auto-provision is a different sub-flow: see `provision_admin` below.
 #
 # Flow:
 #   1. Vendor  — mysql | postgresql | h2 | other   (typed name allowed for "other")
 #   2. Connection (server-backed vendors only) — existing | docker
-#        existing → the user TYPES host/port/db/user/password; generate datasource only, NO compose.
+#        existing → the user TYPES host/port/db/user (never the password — SKILL.md step 4); generate
+#                   datasource only, NO compose.
 #        docker   → generate datasource (localhost) + docker-compose + init SQL.
 #      H2 is embedded → no server/no compose; ask mem | file. "other" → user provides everything; NO compose.
 #   3. Generate: driver dep (build.gradle) + spring.datasource (application.yml) + (docker) compose+init / (h2) schema.sql.
@@ -66,7 +69,7 @@ vendors:
 
   other:
     embedded: false
-    typed_inputs: [driver_coordinate, driver_class, jdbc_url, username, password]   # user TYPES all of these
+    typed_inputs: [driver_coordinate, driver_class, jdbc_url, username]   # user TYPES these — never the password
     driver_dep: "runtimeOnly '{{driver_coordinate}}'"
     note: >-
       For any other vendor (MariaDB, Oracle, MSSQL, …): the user provides the driver Maven coordinate, the
@@ -213,8 +216,8 @@ provision_admin:
 #                     the two must agree and the fallback is throwaway by construction. Safe to publish.
 #
 #   existing / other  password: ${DB_PASSWORD}          ← NO FALLBACK. Never {{PW}} here.
-#                     On these paths {{PW}} is the password the USER TYPED for a server that already exists, i.e.
-#                     a live secret. Writing it as a fallback puts it in application.yml, which is committed.
+#                     On these paths the password belongs to a server that already exists, i.e. it is
+#                     a live secret (the skill does not ask for it). Writing it as a fallback puts it in application.yml, which is committed.
 #                     Observed: prototype/nz_trilo was GENERATED with `password: "${DB_PASSWORD:<typed-password>}"`
 #                     while prototype/nz_ammon (same skill, same `existing` path) got `password: "${DB_PASSWORD}"`.
 #                     Two results from one spec is what this note removes.

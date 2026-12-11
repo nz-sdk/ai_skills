@@ -11,6 +11,17 @@
 #   security    note surfaced when enabling            requires other keys forced on (dependency rules)
 #   build_deps  gradle deps added when enabled         fragment code fragment triggered (templates/fragments/*)
 #   advanced    true → only ask in Advanced tier
+#   note / warn    more explanation for the generator. `warn` is surfaced to the user as a warning the moment
+#                  the option is turned on, the way `security` is.
+#   requires       an entry `key=a|b` means "key is one of a, b"; a BARE key means "that key is set (non-empty)".
+#   requires_when  [{when: [k=v, …], needs: <key>, why}] — when every `when` holds, `needs` must be set (step 8).
+#   secret / env   `secret: true` — never asked or written as a literal; application.yml carries `${<env>}`
+#                  and the value lives in the environment variable named by `env` (SKILL.md step 7).
+#   subflow        turning the option/capability on starts a question sequence of its own:
+#                  db (step 4), provision_db and store_db (step 7).
+#   name_input     (capability) ask the user to TYPE a name for the emitted class / tool.
+#   options        (capability) keys the capability owns, asked in step 5 in the same record shape as a group's.
+#   (`tier` is documented for completeness; no record carries it today.)
 #   test_fragment  a fragment emitted to src/TEST/java alongside `fragment`, same file naming, no rename.
 #                  For a guarantee that lives in what the generated app does NOT contain, which no amount of
 #                  reading the main source can confirm.
@@ -306,7 +317,9 @@ groups:
         default: in-process
         desc: >-
           in-process = same JVM (supports data-access/shared beans/library modules); worker = separate JVM,
-          crash-isolated (needs bootJar); container = one hardened Docker container per module (needs Docker + bootJar).
+          crash-isolated (no bootJar: the embed runtime starts workers from this app's own java.class.path);
+          container = one hardened Docker container per worker (needs Docker, and — embed runtime — a bootJar
+          with the `boot` classifier, which protean explodes and mounts).
         # worker/container CANNOT inject host beans → data-access forces in-process.
 
   module:
@@ -370,6 +383,14 @@ groups:
           jdbc DDL is vendor-adaptive via the ModuleStoreDialect SPI — built-in h2/mysql/postgresql work out of
           the box (auto-detected, or forced with module-store.dialect). A startup self-check rejects a
           VARCHAR-truncating dialect. Other vendors (e.g. Oracle): register a ModuleStoreDialect bean.
+          Measured on 0.0.2 with MySQL: a `spring.datasource` plus the vendor's driver is all it needs (protean
+          brings spring-boot-starter-jdbc at runtime scope); it creates `module`, `module_version` and
+          `module_scope` itself; and the pool connects AT STARTUP — unlike data access, the database has to be
+          up before the app.
+        # Choosing jdbc runs the STORE-DB SUB-FLOW (SKILL.md step 7): with data access the store reuses that
+        # DataSource; without, the sub-flow asks the vendor/connection questions of db-vendors.yaml for a
+        # DataSource of its own. It is also where `module_store_dialect` gets turned on.
+        subflow: store_db
       - key: protean.module-store.dialect
         type: string
         default: "(auto-detected from DB product name)"
@@ -475,7 +496,9 @@ groups:
               The container track needs worker.sidecar.image (SidecarWorkerRuntime.containerLaunchSpec throws
               when blank); the image bundles app + shared-api, so no host bootJar is exploded and
               sidecar.jar is unused here.
-        desc: embed = explode this app's bootJar; sidecar = launch an external worker artifact.
+        desc: >-
+          embed = reuse this app's own classpath (worker: java.class.path as is; container: explode this app's
+          bootJar and mount it); sidecar = launch an external worker artifact.
       - key: protean.worker.datasource.url
         type: string
         default: ""
@@ -550,7 +573,8 @@ groups:
           CREATEROLE + CREATE on the database (Postgres) — the exact statements are `provision_admin` in
           db-vendors.yaml; docker DB → generate that admin in an init SQL. A module with no scope
           (or an unknown/closed scope) is REJECTED at deploy/reconcile. Provisioning does NOT force capacity=1 —
-          packing is by scope up to modules-per-worker (default 128).
+          packing is by scope up to modules-per-worker (default 128). The admin connection is opened at the first
+          deploy into a scope AND at every restart that has modules to bring back — never at startup itself.
         # Turning this on runs the PROVISIONING-DB SUB-FLOW (SKILL.md step 7; spec = `provision_admin` in
         # db-vendors.yaml). It sets dialect / admin-url / admin-username below, so those three are not asked as
         # plain typed keys, and it adds the vendor's JDBC driver to build_deps (protean marks both optional).
@@ -593,6 +617,8 @@ groups:
         desc: Admin JDBC URL used to create/drop scopes.
         # Set by the provisioning-DB sub-flow from `provision_admin.<vendor>.admin_url` (db-vendors.yaml). protean
         # rebuilds every scope URL from this one's host and port WITHOUT its parameters.
+        # Written as "${WORKER_DB_ADMIN_URL:<that url>}": the host-run path uses the fallback, a containerised
+        # app sets the variable (inside a container `localhost` is the container itself).
       - key: protean.worker.db.admin-username
         type: string
         default: ""
@@ -1444,6 +1470,8 @@ capabilities:
   - id: module_store_dialect
     title: Custom module-store dialect (ModuleStoreDialect SPI)
     requires: [protean.module-store.backend=jdbc]
+    # The backend is chosen in step 7, AFTER step 5 has offered capabilities — so this one is never offered
+    # there. The store-DB sub-flow turns it on (always for a typed "other" vendor, on request otherwise).
     fragment: ModuleStoreDialect
     companion_test: ModuleStoreDialectTest
     desc: >-

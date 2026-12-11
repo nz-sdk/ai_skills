@@ -184,6 +184,17 @@ jobs:
               required="$required DB_USER DB_PASSWORD"
               ;;
           esac
+          # [OPTIONAL auto-provision] GENERATOR: keep the next five lines only when
+          #   protean.worker.db.auto-provision is true — docker-compose.yml guards both values with :?.
+          cat >> .env <<EOF
+          WORKER_DB_ADMIN_URL=${{ vars.WORKER_DB_ADMIN_URL }}
+          WORKER_DB_ADMIN_PASSWORD=${{ secrets.WORKER_DB_ADMIN_PASSWORD }}
+          EOF
+          required="$required WORKER_DB_ADMIN_URL WORKER_DB_ADMIN_PASSWORD"
+          # <<secret-envs>> GENERATOR: replace this comment with two lines per secret env name of step 9 other
+          #   than WORKER_DB_ADMIN_PASSWORD — an `echo` that appends NAME=<its Actions secret> to .env, and
+          #   `required="$required NAME"`. SKILL.md step 9 (deployment infra) has the exact lines. Each name is
+          #   written literally: Actions cannot index `secrets` by a shell variable. No such name ⇒ delete this.
           # Values are never echoed — only WHICH key is empty. compose's :? guards would catch this too, but
           # their message appears at container-creation time, so seeing it here reads better.
           for k in $required; do

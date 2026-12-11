@@ -1,5 +1,8 @@
-# Local MySQL for the {{NAME}} sample. Database/user/password match application.yml ({{DB}} / {{DB}} / {{PW}}).
-#   docker compose up -d   |   docker compose down   |   docker compose down -v  (wipe)
+# Local MySQL for the {{NAME}} sample: database / user / password = {{DB}} / {{DB}} / {{PW}}.
+# With data access or a jdbc module-store that is application.yml's spring.datasource. For a provisioning-only
+# database (protean.worker.db.auto-provision) the app never logs in as this account — only the healthcheck
+# below does — and protean connects as the admin that init/00-provision-admin.sql creates.
+#   docker compose -f {{DB_COMPOSE_FILE}} up -d   |   … down   |   … down -v  (wipe)
 # ★ Pin the project name. At deployment-infra level >= container this file is written next to the APP's
 #   docker-compose.yml as docker-compose.db.yml; without a name both would share the directory's project and
 #   `docker compose down` on one would report the other's containers as orphans.
@@ -15,7 +18,7 @@ services:
       - "127.0.0.1:3306:3306"
     environment:
       # No fixed root password: the image generates one and prints it once to the container log
-      # ("GENERATED ROOT PASSWORD"). Nothing here uses root — the healthcheck and the app use the account below.
+      # ("GENERATED ROOT PASSWORD"). Nothing here uses root — the healthcheck (and the app, when it has a spring.datasource) use the account below.
       MYSQL_RANDOM_ROOT_PASSWORD: "yes"
       MYSQL_DATABASE: {{DB}}
       MYSQL_USER: {{DB}}

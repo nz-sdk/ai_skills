@@ -65,7 +65,7 @@
 
 - **자유 입력(타이핑)** — 사용자가 값을 *직접 입력*한다. 절대 선택지 목록으로 만들지 말 것. 해당하는 것:
   폴더명, **Java 패키지**, 좌표/버전, 그리고 모든 **이름/경로/식별자**(커스텀 툴 이름, 클래스명, DB
-  host/db/user/password, 커스텀 벤더의 드라이버 좌표/URL). 받아들일 수 있는 기본값을 제시하되, 답은 사용자의
+  host/db/user, 커스텀 벤더의 드라이버 좌표/URL). 받아들일 수 있는 기본값을 제시하되, 답은 사용자의
   텍스트다.
 - **선택** — 정해진 집합에서 고르는 것. 선택지로 제시한다(격리 모드, 설정 on/off, DB 벤더, 연결 방식, enum 값).
 
@@ -122,15 +122,22 @@
 
 1. **벤더** (선택, 타이핑 "other" 포함): `mysql` / `postgresql` / `h2` / other.
 2. **연결 방식**:
-   - 서버 기반(mysql/postgresql): **existing**(사용자가 host/port/db/user/password 를 *입력* → datasource 만,
+   - 서버 기반(mysql/postgresql): **existing**(사용자가 host/port/db/user 를 *입력* → datasource 만,
      compose 없음) 또는 **docker**(벤더 템플릿에서 `docker-compose.yml` + `init/01-schema.sql` 생성).
      **mysql + existing** 이면 서버가 TLS 를 받는지도 묻고(기본 예) 그에 따라 `url_existing` 또는
      `url_existing_no_tls` 의 URL 을 쓴다 — docker 용 URL 은 TLS 를 끄므로 원격 서버에 쓰면 안 된다.
      `sslMode=REQUIRED` 가 하지 않는 일도 말한다: 암호화는 하지만 서버 인증서를 검증하지 않는다. CA 가 있으면
      운영자가 `VERIFY_CA` / `VERIFY_IDENTITY` 로 올려야 한다.
    - `h2`(임베디드): `mem` 또는 `file` 을 묻는다 — 서버도 docker 도 없음. `src/main/resources/schema.sql` 을 쓴다.
-   - other: 사용자가 드라이버 Maven 좌표, driver-class-name, JDBC URL, user/password 를 *입력* → datasource +
+   - other: 사용자가 드라이버 Maven 좌표, driver-class-name, JDBC URL, user 를 *입력* → datasource +
      드라이버 의존성만, compose 없음.
+
+   **`existing` / `other` 에서 파일에 쓰이는 것은 데이터베이스 이름뿐이다(`other` 는 입력한 URL 과 드라이버).**
+   host · port · user 는 커밋되는 어떤 파일에도 들어가지 않는다 — `application.yml` 은 공개해도 안전한 fallback
+   `${DB_HOST:localhost}`, `${DB_PORT:<벤더 포트>}`, `${DB_USER:{{DB}}}` 를 유지한다 — 그래서 step 10 의 실행
+   명령에서 `export DB_HOST=… DB_PORT=… DB_USER=…` 줄로 되돌려 준다(인프라 ≥ `container` 면 `.env` 에 넣을
+   값으로). **비밀번호는 묻지 않는다.** 어디에도 쓰이지 않으므로(`${DB_PASSWORD}`, fallback 없음) 입력받아도
+   대화에만 남는다. 변수 이름만 알려 준다.
 
 데이터 접근은 `protean.isolation.mode=in-process` 를 강제한다(worker/container 를 골랐다면 경고할 것 — 그 모드는
 호스트 빈을 주입할 수 없다).
@@ -138,6 +145,8 @@
 이 단계는 **데이터 접근용 DataSource 만** 다룬다. `protean.worker.db.auto-provision` 이 scope 를 만드는 DB 는
 별개이고 질문도 따로 있다 — step 7 의 프로비저닝 DB 서브플로우다. auto-provision 은 worker/container 전용이므로
 두 흐름이 한 프로젝트에서 함께 도는 일은 없다.
+세 번째 소비자는 **jdbc module-store** 다(`protean.module-store.backend=jdbc`, step 7 에서 고른다): 데이터 접근이
+있으면 이 DataSource 를 그대로 쓰고, 없으면 거기의 store DB 서브플로우가 여기의 두 질문을 그대로 묻는다.
 
 ### 5. 확장 capability (opt-in 선택)
 
@@ -207,6 +216,8 @@ AskUserQuestion 은 질문당 선택지 4개가 상한이므로, 나누기를 �
 `worker.db.auto-provision` 은 step 7 에서야 정해지므로 `db_dialect` 와 `scope_admin` 은 이 단계에서 **한 번도**
 제시되지 않는다. `db_dialect` 는 step 7 의 프로비저닝 DB 서브플로우에서 사용자가 custom vendor 를 고를 때 켜지고,
 `scope_admin` 은 auto-provision 을 따라가는 문서화 항목이다(step 9).
+`module_store_dialect` 도 같은 처지다 — `module-store.backend` 가 step 7 의 키이므로 여기서는 역시 제시되지
+않고, step 7 의 store DB 서브플로우가 켠다.
 
 여기 적힌 숫자를 믿지 말고 yaml 을 세라 — capability 가 추가될 때마다 개수가 움직이고, 낡은 총계는 바로 규칙 4가
 막으려는 그 실패다.
@@ -220,9 +231,15 @@ AskUserQuestion 은 질문당 선택지 4개가 상한이므로, 나누기를 �
 | 수준 | 생성물 (전부 `templates/infra/` 에서) |
 |---|---|
 | `none` | 없음. 호스트에서 `setup.sh` 로 끝 |
-| `container` | `Dockerfile` · `docker-compose.yml` · `.env.example` · `.dockerignore` · `.gitattributes` · `docs/docker.md` |
+| `container` | `Dockerfile` · `docker-compose.yml` · `.env.example` · `.dockerignore` · `.gitattributes` · `docs/docker.md` · `docs/secrets.md` |
 | `container + CI` | 위 + `.github/workflows/ci.yml` · `docs/ci-cd.md` |
-| `full` | 위 + `.github/workflows/deploy.yml` · `.github/runner/{docker-compose.yml,.env.example}` · `docs/secrets.md` |
+| `full` | 위 + `.github/workflows/deploy.yml` · `.github/runner/{docker-compose.yml,.env.example}` |
+
+`docs/secrets.md` 는 `.env` 가 생기는 첫 수준부터 나간다 — compose 파일과 `.gitignore` 가 그 문서를 가리키기
+때문이다. GitHub Actions 쪽 절반은 `full` 미만에서 가지치기한다. 사용자가 `container + CI` 를 고르면 한 가지를
+말해 준다: 생성되는 `ci.yml` 은 `push: main` 과 수동 실행을 `docker` 라벨의 **self-hosted** 러너로 보내는데, 러너
+키트는 `full` 의 생성물이다 — 그래서 이 수준에서는 러너를 직접 등록하거나 `runs-on` 을 `ubuntu-latest` 로 바꾼다
+(pull request 는 항상 호스팅 러너에서 돈다). `docs/ci-cd.md` 에 같은 문장이 있다.
 
 **마지막 수준이 무엇을 감수하는 것인지 고르기 전에 말해 줄 것.** `full` 은 "파일이 더 많은" 정도가 아니다 —
 **self-hosted 러너 자신의 호스트 Docker** 로 배포하며, free plan private repo 에서는 **승인 게이트를 쓸 수 없다**
@@ -242,9 +259,11 @@ AskUserQuestion 은 질문당 선택지 4개가 상한이므로, 나누기를 �
 
 1. **수준이 `container` 이상이면 `docker-compose.yml` 은 앱의 것이다.** `none` 이면 docker DB 가 지금까지의
    동작대로 `templates/db/` 의 벤더 compose 를 `docker-compose.yml` 로 쓴다. `container` 이상에서는 그 이름이
-   앱에 가므로, DB 는 `templates/infra/docker-compose.local-db.<vendor>.yml.template` 를 써서
-   `docker-compose.local-db.yml` 로 나간다 — 앱 서비스에 `depends_on` 과 `DB_HOST` 를 덧붙이는 **오버레이**다.
-   같은 이름으로 둘을 내보내면 안 된다.
+   앱에 가므로, 같은 벤더 compose 를 `docker-compose.db.yml` 로 쓰고(호스트 실행 경로에서 `setup.sh` 가 띄우는
+   파일), 컨테이너 경로용으로 `templates/infra/docker-compose.local-db.<vendor>.yml.template` 에서
+   `docker-compose.local-db.yml` 을 낸다 — 앱 서비스에 `depends_on` 과 `DB_HOST` 를 덧붙이는 **오버레이**다.
+   앱과 데이터베이스를 같은 이름으로 내보내면 안 된다. 자세한 것과 오버레이가 없는 한 가지 경우(프로비저닝
+   DB)는 step 9 「DB infra」에 있다.
 2. **`.gitignore` 에 `.env`/`.env.local` 이 붙는다**(`templates/gitignore.template` 에 `[OPTIONAL infra]` 로
    표시돼 있다).
 
@@ -254,7 +273,8 @@ AskUserQuestion 은 질문당 선택지 4개가 상한이므로, 나누기를 �
 
 적용될 수 없으면 질문 자체를 건너뛴다: `h2` 인메모리 + MCP 표면 없음이면 배포할 것이 없다. 인프라 생성은
 `protean.isolation.mode` 와도 무관하다 — `worker`/`container` 격리는 **모듈**이 어디서 도는지에 관한 것이고,
-앱 자체를 어떻게 실어 보내는지가 아니다.
+앱 자체를 어떻게 실어 보내는지가 아니다. 동작하지 않는 조합이 하나 있고 step 8 이 경고한다: `container` 격리는
+`docker` CLI 와 데몬이 필요한데 생성되는 이미지에는 둘 다 없다.
 
 ### 7. 고급 옵션 — 표면을 기능 GROUP 단위로 하나씩 훑는다 (대화형)
 
@@ -274,6 +294,8 @@ AskUserQuestion 은 질문당 선택지 4개가 상한이므로, 나누기를 �
 (+ `container`/`db`/`sidecar`/`admin-auth`) **격리 모드가 worker/container 일 때만**(아니면 전체 생략)
 → **`module_classpath`**(항상).
 (`isolation` 과 gate on/off + `mcp.enabled` + MCP OAuth 는 step 3 에서 정해졌다. 다시 묻지 말 것.)
+`mcp.authorization.*` 키도 그 결정에 딸려 있다: MCP OAuth = 예일 때만 제시한다 — `resource` 가 없으면 아무것도
+그 값을 게시하지 않는다 — 그리고 `secured_mcp` 가 어차피 쓰는 셋(`emit`)은 이미 설정된 것으로 보여 준다.
 
 **`module_classpath` 는 `protean.*` 그룹이 아니다.** 파일의 세 번째 최상위 섹션이며, **배포된 모듈을 위해**
 호스트에 존재해야 하는 jar 들이다 — 모듈은 소스로 배포되고 `RuntimeCompiler` 가 `java.class.path` 를 상속하기
@@ -309,6 +331,27 @@ boolean 이 아닌 것(int/long/duration/string): "어떤 것을 설정할지" �
 에 들어간다. 두 shared secret 은 비워 두기를 권한다: 비어 있고 켜져 있으면 protean 이 JVM 마다 하나를 만들어
 워커에 주입한다. (`protean.gate.signature.keys` 는 반대다 — 신뢰할 **공개키**이고 커밋해 검토받는 값이다.)
 
+**★ `protean.module-store.backend=jdbc` 를 고르면 그 자리에서, 다음 키로 넘어가기 전에 STORE DB 서브플로우를
+돌린다.** store 는 `spring.datasource` 가 필요한데, 데이터 접근을 고르지 않았다면 그것을 묻는 곳이 달리 없다:
+1. **데이터 접근 = 예** → store 는 step 4 의 DataSource 를 쓴다. 묻지 않고 그렇게 말한다. 그 벤더가 직접 입력한
+   `other` 면 protean 에 내장 store dialect 가 없다: `module_store_dialect` capability 를 켜고(클래스 이름을 묻고,
+   `protean.module-store.dialect` = fragment 가 돌려주는 id 로 쓴다) 같은 턴에 그렇게 말한다.
+2. **데이터 접근 없음** → store 자신의 DataSource 를 위해 step 4 의 두 질문을 묻는다 — 벤더(`mysql` /
+   `postgresql` / `h2` / other)와 연결 방식(existing / docker. `h2`: mem / file) — 그리고 step 4 가 만들었을 것과
+   똑같이 생성한다: `spring.datasource` 블록과 벤더의 `driver_dep`(그 밖에 필요한 것은 없다 — protean 이 jdbc
+   starter 를 runtime scope 로 가져온다). `other` 면 1 과 같이 `module_store_dialect` 를 켠다.
+   이 DataSource 는 데이터 접근이 **아니다.** `in-process` 를 강제하지 않고, capability 의
+   `requires: data_access` 를 만족시키지 않으며, `items` init 도 받지 않는다 — store 테이블은 protean 이 직접 만든다.
+3. 내장 벤더라면 `module_store_dialect` 를 단순 예/아니오로 한 번 더 제시한다("내장 DDL 을 덮어쓸까요?",
+   기본 아니오) — 이 capability 를 고를 수 있는 곳은 여기뿐이다.
+서브플로우가 끝날 때 두 가지를 말한다: store 의 풀은 **기동 시** 연결하므로 이 데이터베이스가 앱보다 먼저 떠
+있어야 한다(데이터 접근만 있을 때는 게으르게 연결한다). 그리고 `h2` + `mem` 은 재기동을 넘겨 아무것도 남기지
+않으므로 store 를 쓰는 의미가 없다.
+`module-store` 그룹은 `worker` 보다 먼저 걷기 때문에 그 시점에는 auto-provision 여부를 아직 모른다. 이 단계의
+뒤에서 **docker** 프로비저닝 DB 로 auto-provision 을 켰는데 store 의 DataSource 도 **docker** 라면 둘은 한
+인스턴스다: store 는 프로비저닝 DB compose 파일의 compose 데이터베이스 `{{DB}}` 를 쓰고, 두 번째 compose 파일은
+쓰지 않는다. 그러려면 양쪽 벤더가 같아야 한다 — 섞인 구성은 step 8 이 차단한다.
+
 **★ `protean.worker.db.auto-provision` 을 켜면 그 자리에서, 다음 키로 넘어가기 전에 프로비저닝 DB 서브플로우를
 돌린다.** 이 프로젝트에서는 step 4 가 돌지 않았으므로(데이터 접근은 in-process 를 강제하고 auto-provision 은
 worker/container 가 필요하다) scope 를 어느 DB 에 만드는지 묻는 곳이 달리 없다. `protean.worker.db.dialect`,
@@ -332,9 +375,14 @@ worker/container 가 필요하다) scope 를 어느 DB 에 만드는지 묻는 �
      (기본: 아니오, 프로비저닝 전용) — 답에 따라 step 9 가 출력하는 문장이 갈린다. 서버가 TLS 를 받아야 한다는
      것도 이때 말한다: protean 은 scope 의 URL 을 파라미터 없이 만들기 때문에 TLS 없는 MySQL 서버는
      auto-provision 을 쓸 수 없다(실측은 `admin_url` 주석). TLS 없는 변형은 제시하지 않는다.
-3. `protean.worker.db.admin-password` 는 위의 `secret: true` 규칙 그대로다 — 값을 입력받지 않는다.
+3. `protean.worker.db.admin-password` 는 위의 `secret: true` 규칙 그대로다 — 값을 입력받지 않는다. "설정할지"
+   도 묻지 않는다: auto-provision 이 요구하는 값이므로 설정한다.
 
-그다음 `worker` 그룹의 남은 `db` 키(`scopes`, `allow-destroy`)로 이어 간다.
+그다음 `worker` 그룹의 남은 `db` 키(`scopes`, `allow-destroy`)로 이어 간다. 이 둘은 서브플로우 **뒤에**,
+그리고 auto-provision 이 켜져 있을 때만 묻는다 — `allow-destroy` 는 기본값 OFF 인 boolean 이지만
+`auto-provision` 과 같은 체크박스 질문에 넣지 않으며, auto-provision 이 꺼져 있으면 `db` 키 여섯 개가 모두
+inert 이므로 하나도 묻지 않는다. `scopes` 를 비워 답하면 `[default]` 로 쓴다. protean 이 어차피 암묵적으로 두는
+이름이다: 모듈은 scope 를 명시해야 하고, README 는 파일에 없는 이름을 보여 줄 수 없다.
 
 ### 8. 검증 + 의존성 해소
 
@@ -370,6 +418,11 @@ worker/container 가 필요하다) scope 를 어느 DB 에 만드는지 묻는 �
   (`application.yml.template` 에 들어 있다. 묻지 않고, `ConfigMatchesSelectionTest` 에서 단언한다). 이유는
   `protean-options.yaml` 의 그 키 `desc` · `emit` 에 있다. 이 키를 `false` 로 두는 구성은, `SecurityConfig` 가
   생성되고 `/__bridge/**` deny 가 그대로 있을 때가 아니면 **차단**한다.
+- **container 격리는 생성된 이미지 안에서 돌지 않는다** — `isolation.mode=container` 이면서 배포 인프라 ≥
+  `container`: **경고**한다. protean 은 워커마다 `docker` CLI 로 컨테이너를 띄우는데, 이미지에는 CLI 도 데몬
+  소켓도 없다(소켓을 마운트하면 앱이 호스트 root 와 같아진다). 이미지는 그대로 빌드되고 앱도 기동하지만 모듈
+  배포가 실패한다. 이 조합은 호스트 경로(`./setup.sh`)에서만 동작한다 — 여기서도, README 에서도 그렇게 말한다.
+  `worker` 격리는 이미지 안에서 문제없다: 워커가 같은 컨테이너 안의 JVM 이다(실측).
 - **auto-provision = SCOPE 모델 (worker/container 전용)** — `protean.worker.db.auto-provision=true` 는
   `isolation.mode` ∈ {worker, container} 를 요구한다. in-process 에서는 **차단**한다. `worker.db.dialect` ∈
   {mysql, postgresql, <custom id>} + admin 자격증명이 필요하다(MySQL 은 CREATE DATABASE/USER + GRANT, Postgres 는
@@ -396,14 +449,33 @@ worker/container 가 필요하다) scope 를 어느 DB 에 만드는지 묻는 �
     게이트웨이에 연 포트는 응답한다. Docker Desktop 에서는 이 차이가 보이지 않는다). 워커 컨테이너를 DB 의 compose
     네트워크에 넣으면 DB 컨테이너에 직접 닿고 포트를 LAN 에 열지 않아도 된다. 기존 서버에는 아무것도 강제하지
     않는다 — protean 은 `localhost` 만 바꿔 쓴다.
-  - **배포 인프라 ≥ `container`** — **경고**한다: 컨테이너로 띄운 앱은 auto-provision 에 배선돼 있지 않다. 앱
-    compose 파일이 `WORKER_DB_ADMIN_PASSWORD` 도, 컨테이너에서 닿는 admin URL 도 앱 컨테이너에 넘기지 않으므로
-    scope 프로비저닝은 호스트 실행 경로(`./setup.sh`)에서만 동작한다. 그 문장을 README 에 넣는다.
+  - **배포 인프라 ≥ `container`** — 컨테이너로 띄운 앱에는 admin 연결을 넘겨 줘야 한다:
+    `[OPTIONAL auto-provision]` 블록을 남긴다(step 9). 그러면 `.env` 에서 `WORKER_DB_ADMIN_URL` 과
+    `WORKER_DB_ADMIN_PASSWORD` 가 필수가 된다. 이유를 말한다: `application.yml` 의 fallback URL 은 `localhost`
+    인데 컨테이너 안에서 그것은 컨테이너 자신이다. docker 프로비저닝 DB 라면 앱이 그 데이터베이스의 compose
+    네트워크에도 붙는다(`[OPTIONAL provision-db network]`). `worker` 격리로 실측했다: 모듈이 배포됐고 재기동
+    뒤에도 돌아왔다.
+  - **열린 제어면** — auto-provision 인데 MCP OAuth = 아니오: 일반적인 열린 표면 경고에 더해 **경고**한다.
+    `/platform/scopes` 와 `protean.scope_*` 툴은 포트에 닿는 누구에게나 응답하고,
+    `worker.db.allow-destroy=true` 이면 거기에 scope 의 데이터베이스 삭제가 포함된다. 그 구성에서는
+    `allow-destroy` 를 꺼 두기를 권한다.
 - **jdbc module-store 는 벤더 적응형이다** — `protean.module-store.backend=jdbc` 는 DataSource 가 필요하다.
   store DDL 은 이제 `ModuleStoreDialect` SPI 로 벤더 적응형이다(내장 **h2 / mysql / postgresql**. DB product
   name 으로 자동 감지되거나 `protean.module-store.dialect` 로 강제). 따라서 H2/MySQL/PostgreSQL 은 그대로 동작하고,
   잘못된(VARCHAR 로 절단하는) dialect 는 startup self-check 가 거부한다. 다른 벤더(예: Oracle)라면 사용자가
   `ModuleStoreDialect` 빈을 등록한다. (더 이상 H2 전용이 아니다 — CLOB 제약은 protean 에서 수정됐다.)
+  store 의 DataSource(step 7 서브플로우)에 딸린 검사가 넷 있다:
+  - **DataSource 가 있을 것** — 데이터 접근도 store DataSource 도 없이 `backend=jdbc` 면 **차단**하고
+    사용자를 서브플로우로 돌려보낸다.
+  - **직접 입력한 `other` 벤더에는 dialect 가 있을 것** — `module_store_dialect` 가 켜져 있어야 한다. 아니면
+    앱이 기동을 거부한다(protean 의 감지는 엄격하다: 모르는 product name 은 H2 DDL 로 추측하지 않고 즉시 실패한다).
+  - **docker 데이터베이스 둘은 한 인스턴스다** — docker store DataSource + docker 프로비저닝 DB: 두 벤더가
+    같지 않으면 **차단**한다. 같으면 compose 파일을 **하나만**(프로비저닝 DB 의 것) 쓰고 `spring.datasource` 를
+    그 compose 데이터베이스 `{{DB}}` / `{{PW}}` 로 향하게 한 뒤 그렇게 말한다. MySQL 로 실측했다: store 테이블과
+    scope 데이터베이스가 그 인스턴스에 나란히 있다.
+  - **직접 입력한 `other` 벤더 + 인프라 ≥ `container + CI`** — **경고**한다: `ci.yml` 의 `image` job 은 mysql /
+    postgresql 에만 데이터베이스 컨테이너를 띄우는데, jdbc store 에서는 데이터베이스 없이 앱이 기동하지
+    않는다 — 사용자가 자기 벤더용 데이터베이스 단계를 넣기 전까지 그 job 은 실패한다.
 - **타입** — 타이핑된 숫자/duration 값이 파싱되는지. 이름이 적절히 `[a-z0-9_.-]` 에 맞는지.
 - **패키지 유효** — `{{PKG}}` 가 적법한 Java 패키지인지: 점으로 구분된 `[a-z_][a-z0-9_]*` 세그먼트이고, 어떤
   세그먼트도 Java 예약어가 아닐 것.
@@ -469,11 +541,13 @@ worker/container 가 필요하다) scope 를 어느 DB 에 만드는지 묻는 �
 `{{HAS_DB_EXTERNAL}}`(연결 방식이 `existing`/`other` 인 데이터 접근 — `setup.sh` 의 외부 DB 프리플라이트를
 켜는 값), `{{ISOLATION}}`, `{{WORKER_RUNTIME}}`, `{{SIDECAR_*}}`, `{{OAUTH}}`, `{{REPO_URL}}`, 그리고 생성되는
 infra 가 선택을 따르게 하는 셋:
-- `{{DB_VENDOR}}` — `mysql` | `postgresql` | `h2` | `other` | `none`(step 4 의 vendor. `none` = 데이터 접근 없음).
+- `{{DB_VENDOR}}` — `mysql` | `postgresql` | `h2` | `other` | `none`: 앱의 `spring.datasource` 의 vendor 다 —
+  step 4 의 것이거나, jdbc module-store 만 DataSource 를 가질 때는 store DB 서브플로우의 것. `none` =
+  `spring.datasource` 없음. 템플릿이 `DB_*` 를 두고 "데이터 접근"이라고 말하는 곳에서는 store DataSource 도 센다.
   `ci.yml` 과 `deploy.yml` 이 실행 시점에 이 값으로 분기한다. step 7 의 프로비저닝 DB 는 여기에 **들지 않는다**:
-  앱에 그 DB 용 `spring.datasource` 가 없으므로 `{{DB_VENDOR}}` 는 `none`, `{{DB_PORT_DEFAULT}}` 는 공백,
-  `{{HAS_DB_EXTERNAL}}` 는 `false` 그대로다(그 프리플라이트는 `DB_PASSWORD` 를 보는데 이 경로에는 없다 — admin
-  비밀번호는 `{{SECRET_ENVS}}` 가 맡는다).
+  앱에 그 DB 용 `spring.datasource` 가 없으므로 그것만으로는 `{{DB_VENDOR}}` 는 `none`, `{{DB_PORT_DEFAULT}}` 는
+  공백, `{{HAS_DB_EXTERNAL}}` 는 `false` 그대로다(그 프리플라이트는 `DB_PASSWORD` 를 보는데 이 경로에는 없다 —
+  admin 비밀번호는 `{{SECRET_ENVS}}` 가 맡는다).
 - `{{DB_PORT_DEFAULT}}` — `db-vendors.yaml` 의 vendor `default_port`(`3306` / `5432`). `h2` · `other` · `none` 이면
   공백. 모든 곳의 `DB_PORT` fallback 이므로 PostgreSQL 프로젝트가 3306 을 넘겨받지 않는다.
 - `{{DB_COMPOSE_FILE}}` — `setup.sh` 의 호스트 실행 경로에서 DB **만** 담은 compose 파일: 6 단계 `none` 이면
@@ -481,8 +555,23 @@ infra 가 선택을 따르게 하는 셋:
 
 엔진:
 
+- **줄바꿈** — 생성하는 모든 텍스트 파일은 템플릿의 checkout 이 어떻든 **LF** 로 쓴다. `core.autocrlf` 가 켜진
+  Windows checkout 은 템플릿을 CRLF 로 건네준다. 바이트 그대로 복사하면 `setup.sh` 와 `gradlew` 가
+  `#!/usr/bin/env bash\r` 로 시작해 Linux 에서 `bad interpreter` 로 실패하고, `.gitattributes` 는 `container`
+  수준부터만 나간다.
+- **`GENERATOR:` 주석과 표식은 프로젝트에 남기지 않는다** — 템플릿에서 생성기에게 하는 말(`GENERATOR: …`,
+  `[OPTIONAL …]`, `[… ONLY]`, `<<…>>`)은 지시다: 따른 뒤 그 주석을 지운다. 그래야 생성된 파일이 스킬 파일이나
+  사용자가 본 적 없는 선택지를 거론하지 않는다.
+  "주석을 지운다"의 경우별 뜻: 혼자 서 있는 주석 → 주석 전체. 독자용 주석 앞이나 실행 시점에 분기하는 코드
+  (`setup.sh`, `ci.yml`, `.gitignore`) 앞에 붙은 태그 → 태그와 생성기에게 하는 문장만 지우고 나머지는 둔다
+  (`ci.yml` 의 "nothing in this file is pruned by hand" 는 그 파일의 step 얘기이지 그 주석 얘기가 아니다).
+  템플릿 첫 주석을 여는 대괄호 태그(`[ALWAYS GENERATED]`, `[COMMON SUPPORT]`, `[CAPABILITY: …]`,
+  `[worker.db.auto-provision + …]`)는 파일이 어디에 · 언제 나가는지 말하는 문장과 함께 지운다. 그리고 스킬
+  파일(`db-vendors.yaml`, `protean-options.yaml`, `*.template` 이름)을 인용하는 독자용 주석은 요지는 남기고
+  인용만 뺀다: 그 값을 실제로 담은 생성 파일(`application.yml`, `docker-compose.yml`)을 대신 가리킨다.
 - **`application.yml`** — `templates/application.yml.template`(최소 베이스)에서 시작해, **설정된 모든
-  `protean.*` 키**를 `protean:` 아래에 묶어 주입하고, 선택한 벤더의 `spring.datasource` 블록을 더한다.
+  `protean.*` 키**를 `protean:` 아래에 묶어 주입하고, 선택한 벤더의 `spring.datasource` 블록을 더한다(데이터
+  접근 또는 jdbc module-store).
   `protean.*` 가 **아닌** `requires_when` 의 `needs` 키는 자기 최상위 블록으로 들어가며 절대 `protean:` 아래로
   가지 않는다 — 예: `spring.security.oauth2.resourceserver.jwt.issuer-uri` 는 `spring.security` 아래에 놓인다.
   **capability 의 `options:` 도 같은 규칙을 따른다**: `interface_spec_validator` 의 키는 `amoeba.skeleton.*` /
@@ -493,8 +582,8 @@ infra 가 선택을 따르게 하는 셋:
   placeholder 는 모두 fallback 을 유지한다.
   **★ `spring.datasource.password` 는 연결 방식에 따라 달라지며, 틀리면 살아 있는 자격증명을 커밋한다.**
   docker ⇒ `${DB_PASSWORD:{{PW}}}`(스킬이 생성해 compose 파일에도 쓴 값 — 구조상 일회용이고 둘이 일치해야
-  한다). **existing / other ⇒ fallback 없는 `${DB_PASSWORD}`** — 이 경로에서 `{{PW}}` 는 이미 존재하는 서버에
-  대해 *사용자가 입력한* 비밀번호다. `prototype/nz_trilo` 는 `password: "${DB_PASSWORD:<typed-password>}"` 로
+  한다). **existing / other ⇒ fallback 없는 `${DB_PASSWORD}`** — 이 경로의 비밀번호는 이미 존재하는 서버의
+  것이다(step 4 는 그 값을 묻지도 않는다). `prototype/nz_trilo` 는 `password: "${DB_PASSWORD:<typed-password>}"` 로
   생성됐고 `prototype/nz_ammon` 은 — 같은 스킬, 같은 `existing` 갈래인데 — `${DB_PASSWORD}` 를 받았다. 한
   규정에서 두 결과가 나온 것이고, `db-vendors.yaml` 의 주석이 그 틈을 막는다. (실제로 유출된 것은 없다:
   nz_trilo 는 git 저장소가 아니고, 추적되는 nz_ammon 은 안전한 형태를 갖고 있다. 문제는 어느 형태가
@@ -502,7 +591,8 @@ infra 가 선택을 따르게 하는 셋:
   ⚠ 그리고 여기서의 fallback 없음을 OAUTH_ISSUER_URI 의 보장처럼 말하지 말 것: `spring.datasource.*` 는
   `@ConfigurationProperties` Binder 가 바인딩하는데 미해결 `${...}` 를 리터럴 문자열로 남기고 Hikari 는 게으르게
   접속하므로, `DB_PASSWORD` 가 없으면 앱은 멀쩡히 기동하고 **첫 쿼리에서** 실패한다. 이 키를 쓰는 자리마다
-  그 사실을 함께 적는다.
+  그 사실을 함께 적는다 — jdbc module-store 는 예외다. 풀이 기동 시 열리므로 `DB_*` 가 틀리거나 없으면 앱이
+  `Failed to obtain JDBC Connection` 으로 멈춘다(실측).
   광고되는 값에 host 나 port 를 하드코딩하지 말 것:
   `mcp.authorization.resource` 는 `http://${SERVER_HOST:localhost}:${SERVER_PORT:{{PORT}}}/platform/mcp` 로 쓰고,
   템플릿의 `server.port: ${SERVER_PORT:{{PORT}}}` 를 유지해 바인드 포트와 광고 포트가 어긋나지 않게 한다
@@ -596,9 +686,17 @@ infra 가 선택을 따르게 하는 셋:
   그 오버레이는 `init/` 마운트를 갖지 않는다(디렉터리 바인드가 엔트리포인트를 깨뜨리는 이유는 그 파일의
   주석에 있다) — seed SQL 이 필요하면 파일 하나를 직접 마운트한다. 둘은 같은 호스트 포트를 쓰므로 README 에
   둘 중 하나만 띄운다고 적는다.
-  **프로비저닝 전용 DB 에는 오버레이를 쓰지 않는다.** 오버레이는 `DB_*` 를 앱 컨테이너에 배선하는 파일인데 이
-  프로젝트는 그 값을 읽지 않는다. `docker-compose.db.yml` 만 쓰고, 오버레이가 없는 다른 프로젝트처럼
-  `[OPTIONAL local-db]` 블록을 지운다(인프라 ≥ `container` 에서의 auto-provision 은 step 8 의 경고 참고).
+  **docker 프로비저닝 DB 가 있으면 오버레이를 쓰지 않는다.** `docker-compose.db.yml` 만 쓰고, 오버레이가 없는
+  다른 프로젝트처럼 `[OPTIONAL local-db]` 블록을 가지치기한다(프로비저닝 데이터베이스에 무엇을 대신 쓰는지는
+  각 주석에 있다). 앱 컨테이너는 그 인스턴스에 compose 네트워크로 닿는다:
+  `docker-compose.app.yml.template` 의 `[OPTIONAL provision-db network]` 를 (두 곳 모두) 남기고,
+  `.env.example` 의 `WORKER_DB_ADMIN_URL` 을 벤더의 `admin_url` 에 데이터베이스 **컨테이너** 이름
+  (`protean-{{NAME}}-mysql` / `protean-{{NAME}}-postgres`)을 host 로 넣은 값으로, `WORKER_DB_ADMIN_PASSWORD` 를
+  `{{ADMIN_PW}}` 로 채운다. jdbc module-store 가 그 인스턴스를 함께 쓰면(step 8) `.env.example` 의 `DB_HOST` 도
+  같은 컨테이너 이름이고, `DB_USER` 는 `{{DB}}`, `DB_PASSWORD` 는 `{{PW}}` 다 — `docker-compose.db.yml` 이 이미
+  담고 있는 일회용 값이다. 비워 두면 사용자가 복사만 한 파일에서 `:?` 가드가 `docker compose up` 을 막는다
+  (실측). 사용자에게 순서를 알린다: `docker compose -f docker-compose.db.yml up -d --wait`
+  다음에 `docker compose up -d --build` — 네트워크가 external 이라 없으면 compose 가 기동을 거부한다.
 - **배포 인프라 (6 단계)** — 고른 수준에 따라 `templates/infra/` 에서 복사하며 파일명을 바꾼다:
   `Dockerfile.template` → `Dockerfile`, `dockerignore.template` → `.dockerignore`,
   `gitattributes.template` → `.gitattributes`, `env.example.template` → `.env.example`,
@@ -614,15 +712,47 @@ infra 가 선택을 따르게 하는 셋:
     compose 는 분기할 수 없으므로 거기서는 지운다:
     `[OPTIONAL secured MCP]` — MCP OAuth 가 없으면 `OAUTH_ISSUER_URI` 블록을 지운다.
     `[OPTIONAL server DB]` — mysql / postgresql 이면 `DB_*` 블록을 두고, 직접 입력한 `other` vendor 면
-    `DB_USER` / `DB_PASSWORD` 만 두고, `h2` 나 데이터 접근 없음이면 지운다. 표시는
+    `DB_USER` / `DB_PASSWORD` 만 두고, `h2` 나 `spring.datasource` 없음이면 지운다. 표시는
     `docker-compose.app.yml.template`, `env.example.template`, `docs/docker.md.template`,
     `docs/secrets.md.template` 에 있다. 앱이 읽지 않는 값에 `:?` 가드를 남기면 운영자가 값을 지어 넣어야 하고,
     `{{OAUTH}}` 를 안 채우면 CI 가 나오지 않는 discovery 문서를 끝까지 기다린다.
+    같은 네 파일(과 `deploy.yml`)에 표식이 셋 더 있고 같은 식으로 가지치기한다:
+    `[OPTIONAL auto-provision]` — `worker.db.auto-provision` 일 때만 남긴다.
+    `[OPTIONAL provision-db network]` — **docker** 프로비저닝 DB 일 때만 남긴다.
+    `<<secret-envs>>` — `{{SECRET_ENVS}}` 의 이름 중 `WORKER_DB_ADMIN_PASSWORD` 를 뺀 것마다 한 줄씩. 호스트
+    경로가 `setup.sh` 에서 검사하는 secret 을 컨테이너 경로에서도 필수로 만든다. compose 파일에서는
+    `NAME: ${NAME:?set NAME in .env}`, `.env.example` 에서는 빈 `NAME=`, `deploy.yml` 에서는
+    `echo "NAME=${{ secrets.NAME }}" >> .env` 와 `required="$required NAME"` 한 쌍이다. `ci.yml` 에는 필요 없다:
+    그 스모크는 모듈을 배포하지 않고, protean 은 이 값들을 그때에만 읽는다.
+  - **`docs/*.md` 는 자기 범위의 최상위 수준 기준으로 쓰여 있다 — 수준에 맞게 가지치기한다.** `docs/docker.md` 와
+    `docs/secrets.md`(`container` 부터), `docs/ci-cd.md`(`container + CI` 부터)는 각각 MCP OAuth 가 없을 때,
+    `spring.datasource` 가 없을 때, `full` 미만일 때(`[full ONLY]`: deploy 워크플로 · 러너 키트 · GitHub Actions
+    secrets) 무엇을 지울지 나열한 `GENERATOR` 주석으로 시작한다. 그대로 따른 뒤, 결과를 운영자 입장에서 한 번
+    읽는다: 이 수준이 쓰지 않은 파일을 언급해서는 안 된다.
+  - **블록 표식이 없는 문장을 바꾸는 선택이 둘 있다.** infra 파일과 문서 모두에 해당한다
+    (`docker-compose.app.yml.template`, `env.example.template`, `Dockerfile.template`, `setup.sh.template`,
+    `application.yml.template`, `gitattributes.template`, `ci.yml.template`, `docs/*.md`, README):
+    **jdbc module-store** — (a) "Hikari 는 게으르다 / 데이터베이스 없이도 기동한다 / 첫 쿼리에서 실패한다"는
+    틀린 말이 된다: store 가 기동 시 풀을 열고, `DB_*` 가 틀리거나 없으면 앱이 `Failed to obtain JDBC
+    Connection` 으로 멈춘다(실측). (b) "module-store 볼륨에 배포된 모듈이 있다 / `down -v` 는 배포된 모듈을
+    전부 폐기한다"도 틀린 말이 된다: 모듈은 데이터베이스에 있다. 볼륨 · 이미지의 `PROTEAN_MODULESTORE_DIR` ·
+    마운트는 그대로 두고(inert 이고, store 를 되돌릴 수 있게 해 준다) 문장만 고친다. `docs/docker.md` 와
+    `docs/secrets.md` 에는 문구를 담은 `[jdbc module-store]` 주석이 있다. 그 밖의 파일에서는 "the jdbc
+    module-store connects at startup, so a wrong or missing value stops the app" 와 "unused with the jdbc
+    module-store — modules are kept in the database" 로 쓴다.
+    **MCP OAuth 없음** — 광고되는 것이 없다: `protean.mcp.authorization.resource` 도, discovery 문서도,
+    `OAUTH_ISSUER_URI` 도 없다. 그것들로 값을 설명하는 주석("the advertised address", "discovery hands MCP
+    clients…", "unlike `OAUTH_ISSUER_URI`…", "`SecurityConfig`…")은 남는 사실 — `SERVER_PORT` 는 바인드 포트이자
+    게시 포트다 — 로 고쳐 쓰거나 그 구절을 뺀다. `SERVER_HOST` 는 모든 파일에 그대로 둔다. 주석이 그것을
+    광고되는 hostname 이라고 부르는 곳에는, 보호되지 않은 샘플에서는 아무것도 그 값을 읽지 않는다고 적는다.
+    **이 고쳐 쓰기는 실행 시점 분기 앞에서 멈춘다.** `setup.sh` 와 `ci.yml` 은 한 파일로 두 선택을 모두
+    처리하므로, 이 프로젝트가 타지 않는 분기는 코드와 주석 모두 그대로 둔다(`setup.sh` 의 `OAUTH_ISSUER_URI`
+    검사, `ci.yml` 의 보호된 구성용 스모크). 이 프로젝트에서 살아 있는 값의 주석만 고친다.
   - **`db_query_tools` 를 고르지 않았다면 `[db_query_tools ONLY]` 블록을 모두 지운다** — README 처럼
     `env.example.template`, `docker-compose.app.yml.template`, `docs/docker.md.template` 에 하나씩 있다.
   - **★ 오버레이를 만들지 않았다면 `[OPTIONAL local-db]` 블록을 모두 지운다.** `docker-compose.local-db.yml` 은
-    인프라 ≥ `container` 이면서 **docker 로 관리하는** DB 일 때만 나간다. 기존 서버·`h2`·`other`·데이터 접근
-    없음이면 그 파일은 존재하지 않는데, 네 템플릿이 그것을 참조하며 찾기 쉽도록 `[OPTIONAL local-db]` 로
+    인프라 ≥ `container` 이면서 **docker 로 관리하는** DB 일 때만 나간다. 기존 서버·`h2`·`other`·docker 프로비저닝
+    데이터베이스·데이터 접근 없음이면 그 파일은 존재하지 않는데, 네 템플릿이 그것을 참조하며 찾기 쉽도록 `[OPTIONAL local-db]` 로
     표시돼 있다: `workflows/deploy.yml.template`, `docker-compose.app.yml.template`, `env.example.template`,
     `docs/docker.md.template`(각자 자기 주석에 대체 문구를 담고 있다). **`deploy.yml` 만은 미관 문제가
     아니다**: 그 참조는 `type: choice` 의 **선택지**라서 고를 수 있고, 고른 운영자는 없는 파일을 상대로
@@ -653,7 +783,9 @@ infra 가 선택을 따르게 하는 셋:
     고칠 수 없는 mode 비트), 그리고 `full` 에서는 `docs/secrets.md` 에 적힌 Actions Secrets/Variables 등록
     (`DEPLOY_RUNNER_NAME` 포함).
 - **프로비저닝 admin (D5)** — `worker.db.auto-provision=true` 이면 step 7 서브플로우가 정한 것을 쓴다:
-  `protean.worker.db.dialect`, `admin-url`, `admin-username`, 그리고 비밀번호는 자리표시로 — docker 경로에서는
+  `protean.worker.db.dialect`, `admin-username`, **`admin-url` 은 `"${WORKER_DB_ADMIN_URL:<그 url>}"` 로**(따옴표
+  필수 — URL 에 `:` 와 `?` 가 들어 있다. fallback 은 호스트 실행 경로용이고, 컨테이너로 띄운 앱은 `localhost` 가
+  컨테이너 자신이므로 이 변수를 설정한다), 그리고 비밀번호는 자리표시로 — docker 경로에서는
   `${WORKER_DB_ADMIN_PASSWORD:{{ADMIN_PW}}}`(init SQL 과 일치해야 하는 생성된 일회용 값), 기존 서버에서는 fallback
   없는 `${WORKER_DB_ADMIN_PASSWORD}`(그 env 이름은 `{{SECRET_ENVS}}` 에 들어간다). docker 의 fallback 은 step 7 의
   `secret: true` 규칙에 대한 단 하나의 의도된 예외다: 값을 입력받지 않고 여기서 생성하며, init SQL 이 같은
@@ -680,9 +812,14 @@ infra 가 선택을 따르게 하는 셋:
   `POST /platform/scopes/<name>/destroy?confirm=<name>` 이다. scope 생성은 등록(ACTIVE)만 한다 — 아래 (1) 참고.
   패킹도 적는다: 같은 scope 의 모듈은 `modules-per-worker`(128)까지 worker 를 공유하며,
   엄격한 격리를 원하면 1 로 설정한다.
+  README 템플릿이 이 내용을 모두 `[auto-provision ONLY]` 절로 갖고 있다 — 그 절을 남기고, 주석이 말하는 대로
+  seed scope 와 벤더별 문구를 채우고, 배포 예시에 `"scope"` 를 넣는다. 거기의 `{{ADMIN_USER}}` 는 docker DB 든
+  기존 서버든 `admin-username` 이다.
   README 가 더 말해야 하는 것이 둘 있다. 기동 시점에는 아무것도 알려 주지 않기 때문이다. (1) 프로비저닝은
-  **게으르다** — protean 은 scope 에 처음 배포할 때 admin 연결을 열므로, 틀린 admin URL · 빠진
-  `WORKER_DB_ADMIN_PASSWORD` · 빠진 권한은 기동 로그가 아니라 그때 드러난다. (2) scope 가 가져서는 안 되는 이름
+  **게으르다** — protean 은 scope 에 처음 배포할 때 admin 연결을 열고, 재기동할 때마다 배포된 모듈을 되살리려고
+  다시 연다(실측: 비밀번호가 틀리면 앱은 기동하고 `reconcile: recovered 0/1 modules` 를 남기며, 모듈은 여전히
+  `ACTIVE` 로 나오는데 그 라우트는 404 다). 그래서 틀린 admin URL · 빠진 `WORKER_DB_ADMIN_PASSWORD` · 빠진
+  권한은 기동 로그가 아니라 그때 드러난다. (2) scope 가 가져서는 안 되는 이름
   (`provision_admin.forbidden_scope_names` 에 값을 채운 것, 기존 서버라면 이미 있는 모든 database · schema ·
   계정 · role 이름까지) — seed 목록은 step 8 에서 검사했지만, 나중에 admin API 로 만드는 scope 는 검사하지 않는다.
 - **wrapper** — 새 디렉토리에서 `gradle wrapper --gradle-version 8.14.5` 로 준비한다(또는 기존 것을 복사).
@@ -691,6 +828,10 @@ infra 가 선택을 따르게 하는 셋:
   그것이 JDK 21 없는 머신에 JDK 21 을 프로비저닝한다. 빠지면 `setup.sh` 의 JDK 21 사전점검이, 하필 그
   resolver 가 존재하는 이유인 fresh-clone 상황에서 실패한다.
 - **`README.md`**(템플릿에서 — 선택된 capability 를 나열), **`.gitignore`**, **`Application.java`**.
+  README 템플릿은 가장 많이 고른 구성을 기준으로 쓰여 있고, 무엇을 빼거나 고쳐 쓸지는 주석이 표시한다
+  (`[OPTIONAL docker DB]`, RCE 경고 두 판, `[auto-provision ONLY]`, `[data_access ONLY]`, tests gate 문장,
+  `Layout`, capability 별 블록). 전부 적용한다 — 이 프로젝트에 없는 데이터베이스 · 게이트 · 파일을 다루는 절이
+  생성된 README 가 가장 흔하게 틀리는 지점이다.
 - **`docs/api-compatibility.md`**(`interface_spec_validator` 를 골랐을 때) — repo 공용
   [reference/api-compatibility.md](../reference/api-compatibility.md) 를 프로젝트에 그 이름으로 복사한다(정책
   문서가 스스로 그렇게 요구한다). README 의 "Changing a deployed module" 절이 그 파일을 가리키게 한다. 사용자가
@@ -720,12 +861,17 @@ infra 가 선택을 따르게 하는 셋:
   `src/test/java/{{PKG_PATH}}/ConfigMatchesSelectionTest.java` 를 만든다. `<<assertions>>` 에는 선택된
   `protean.*` 키마다 `assertEquals(<value>, cfg.get("<protean.key>"))` 한 줄(`secret: true` 키의 기대값은
   `application.yml` 에 쓴 **자리표시 문자열 그대로**다, 예: `"${WORKER_DB_ADMIN_PASSWORD}"` — 테스트는 yaml
-  원문을 읽으므로 간접화를 못박을 뿐 secret 을 담지 않는다), `<<fragment-checks>>` 에는 선택된
+  원문을 읽으므로 간접화를 못박을 뿐 실제 secret 을 담지 않는다. docker fallback
+  `${WORKER_DB_ADMIN_PASSWORD:{{ADMIN_PW}}}` 은 생성된 일회용 값이며 쓴 그대로 단언한다), `<<fragment-checks>>` 에는 선택된
   fragment 마다 `Class.forName` 확인 한 줄, `<<module-classpath-checks>>` 에는 선택된 `module_classpath` 엔트리마다
   `Class.forName` 한 줄(각 엔트리가 문서화한 대표 FQCN)을 채운다. 마지막 블록이 모듈 대면 의존성에 대한 유일한
   자동 방어선이다 — 없으면 jar 누락이 **첫 배포**에서 모듈 컴파일 에러로만 드러난다. `build.gradle` 은 이미
   `testImplementation spring-boot-starter-test` 를 추가한다. 이 테스트는 `application.yml` 을 로드해 선택과
   일치하는지 단언하며, 서버를 기동하지 않는다.
+  "선택된"은 **파일에 쓴** 키라는 뜻이다: 라이브러리 기본값 그대로인 키는 쓰지도 단언하지도 않는다(기본 gate
+  프로필은 `protean.gate.*` 를 쓰지 않고, 체크하지 않은 `allow-destroy` 도 쓰지 않는다). 반대로 템플릿이나
+  `emit` 이 강제하는 키 — `isolation.mode`, `bridge.auth-enabled` — 는 둘 다 한다. 리스트 값은 리스트로
+  단언한다(`java.util.List.of(…)`, 템플릿의 예시 참고).
   (MCP 표면을 보호하면 `ResourceServerOnlyTest` 도 함께 나간다 — 9 단계의 `test_fragment` 항목 참고.)
 
 ### 10. 테스트를 실행하고, 실행 명령을 출력한다
@@ -761,7 +907,9 @@ Docker 도 필요 없다. 그래서 실패는 기계 탓이 아니라 생성물 
 포트라 실행 중인 인스턴스와 충돌하지 않고, `.invalid` issuer 를 쓰므로 인가 서버가 없어도 된다. 사실대로 적는다:
 이 스위트는 **오프라인**이며 AS 도 닿는 DB 도 필요 없다. 그리고 DB 쪽이 보장이 아닌 이유도 적는다 — DataSource 는
 완전히 배선돼 있고 Hikari 가 게으르게 접속할 뿐이라, `./gradlew test` 가 초록이어도 DB 에 대해 증명하는 것은 없다.
-그것이 `./setup.sh --check` 의 역할이다.
+그것이 `./setup.sh --check` 의 역할이다. (jdbc module-store 면 실행 중인 앱은 기동 시 연결한다. 그래도 이
+스위트에는 데이터베이스가 필요 없다 — `ConfigMatchesSelectionTest` 는 아무것도 띄우지 않고
+`ResourceServerOnlyTest` 는 filesystem store 로 고정한다.)
 
 그다음 실행 명령을 출력한다 — 서버와 컨테이너를 띄우는 명령이라 **실행하지 않고 출력만** 한다. Linux/Ubuntu
 서버용 원커맨드 설치를 앞세우고, 그다음 수동 등가물을 보여준다. **각 단계를 한국어로 설명하고, 모든 명령은 한
@@ -783,7 +931,11 @@ Docker 도 필요 없다. 그래서 실패는 기계 탓이 아니라 생성물 
   ```
   사이드카 오버레이:
   `docker compose -f docker-compose.yml -f docker-compose.local-db.yml up -d --build`.
-  `down` 은 모듈 스토어 볼륨을 남기고 `down -v` 는 배포된 모듈을 전부 폐기한다는 것을 말해 준다.
+  docker 프로비저닝 DB 가 있으면 먼저 `docker compose -f docker-compose.db.yml up -d --wait` 를 한다(앱이 그
+  네트워크에 붙는다).
+  `down` 은 모듈 스토어 볼륨을 남기고 `down -v` 는 배포된 모듈을 전부 폐기한다는 것을 말해 준다 — jdbc
+  module-store 는 예외다. 모듈이 데이터베이스에 있으므로 데이터베이스 compose 파일의 `down -v` 가 그것을 잃게
+  한다.
 - **(6 단계 = `full`) CI 가 돌기 전에 사람이 해야 하는 일** — 검증이 아니라 설정이므로, 그대로 붙여넣는 명령이
   아니라 체크리스트로 출력한다: `git update-index --chmod=+x gradlew setup.sh`; 러너 등록
   (`cd .github/runner && cp .env.example .env && docker compose up -d`); `docs/secrets.md` 의 Actions
@@ -805,6 +957,11 @@ Docker 도 필요 없다. 그래서 실패는 기계 탓이 아니라 생성물 
 ## 생성된 서버에 모듈을 배포하기 (생성되는 README 에도 넣을 것)
 
 생성된 서버를 대상으로 모듈 5개를 만들면서 얻은 것이다. 그 중 같은 모듈을 세 번 다시 썼다.
+"README 에도"는 **템플릿을 통해서**라는 뜻이다: `README.md.template` 이 이 내용을
+`[interface_spec_validator ONLY]` 블록 안에 이미 갖고 있으므로, 그 capability 가 없는 프로젝트에는
+`amoeba.define_interface` 관련 글이 하나도 들어가지 않는다. 이 절들을 손으로 복사해 넣지 말 것. 「DDL 은 사람이
+실행한다」는 그 capability 가 없어도 해당한다 — 템플릿이 `[auto-provision ONLY]` 절과, 기존 서버 프로젝트가
+받는 한 줄(`[OPTIONAL docker DB]` 주석)에서 말한다.
 
 ### 무엇이든 쓰기 전에 서버에 물어본다
 

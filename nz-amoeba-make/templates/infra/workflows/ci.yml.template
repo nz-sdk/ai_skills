@@ -150,13 +150,15 @@ jobs:
       #   The same value feeds the app's env and the smoke expectation — changing only one would make the
       #   smoke self-evident.
       EXPECTED_ISSUER: http://as.invalid:9300
-      # ★ GENERATOR: the two values below are filled at generation — nothing in this file is pruned by hand.
+      # ★ GENERATOR: fill the two values below. Do not prune this file by hand — its steps branch on them at run
+      #   time, so the branch a project does not take stays as written. Delete only these two lines.
       #   SECURED_MCP = 'true' when protean.mcp.authorization.resource is set, else 'false'. The protected-resource
       #   document only exists on a secured app, so the steps below branch on this: an unsecured sample is probed
       #   for "answers HTTP at all" instead of spinning to "app never became ready".
-      #   DB_VENDOR = mysql | postgresql | h2 | other | none (the step-4 vendor; `none` = no data access). Only
-      #   mysql and postgresql get a database container — h2 is embedded, and for the rest there is no server this
-      #   job could stand up. The app starts without one either way (Hikari connects lazily).
+      #   DB_VENDOR = mysql | postgresql | h2 | other | none (the vendor of spring.datasource; `none` = there is
+      #   none). Only mysql and postgresql get a database container — h2 is embedded, and for the rest there is no
+      #   server this job could stand up. Unless the jdbc module-store is on, the app starts without one (Hikari
+      #   connects lazily).
       SECURED_MCP: '{{OAUTH}}'
       DB_VENDOR: '{{DB_VENDOR}}'
       # Same as the application.yml / Dockerfile ENV default. The job's network is isolated so there is no

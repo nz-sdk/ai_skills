@@ -32,7 +32,7 @@ HAS_DB_DOCKER="{{HAS_DB_DOCKER}}"   # true | false — sample manages a DB via d
 DB_COMPOSE_FILE="{{DB_COMPOSE_FILE}}"
 DB_PORT_DEFAULT="{{DB_PORT_DEFAULT}}" # the vendor's port (db-vendors.yaml default_port); empty when no server DB
 HAS_DB_EXTERNAL="{{HAS_DB_EXTERNAL}}" # true | false — data access against an ALREADY-RUNNING server (existing/other)
-DB_NAME="{{DB}}"                    # the schema hardcoded in application.yml's JDBC URL (empty when no data access)
+DB_NAME="{{DB}}"                    # the schema in application.yml's JDBC URL; for a provisioning-only docker DB just the compose database (only the external-DB check reads this)
 ISOLATION="{{ISOLATION}}"          # in-process | worker | container
 WORKER_RUNTIME="{{WORKER_RUNTIME}}"          # embed | sidecar — protean.worker.runtime (embed for in-process)
 SIDECAR_JAR="{{SIDECAR_JAR}}"                # protean.worker.sidecar.jar   (empty when unset)
@@ -233,8 +233,8 @@ if [ "${HAS_DB_DOCKER}" = "true" ]; then
   [ -n "${DB_COMPOSE_FILE}" ] && [ -f "${DB_COMPOSE_FILE}" ] \
     || err "database compose file '${DB_COMPOSE_FILE}' not found — it is the file that holds only the database for this host-run path."
   log "Starting the database (docker compose -f ${DB_COMPOSE_FILE} up -d --wait)"
-  # This is the HOST-RUN path. The container path (docker-compose.yml + docker-compose.local-db.yml) publishes
-  # the same host port, so run one or the other, not both.
+  # This is the HOST-RUN path. A container path that brings its own database sidecar publishes the same host
+  # port, so run one or the other, not both.
   docker compose -f "${DB_COMPOSE_FILE}" up -d --wait
 fi
 

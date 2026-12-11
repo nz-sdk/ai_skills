@@ -1,8 +1,9 @@
-// [ALWAYS GENERATED] Written to src/test/java/{{PKG_PATH}}/ConfigMatchesSelectionTest.java.
 // Verifies the generated application.yml matches the capabilities selected when this sample was scaffolded.
 // It loads application.yml from the classpath and asserts the chosen keys — it does NOT start the
 // server (no port bind, no DB), so it is safe to run anywhere with `./gradlew test`.
-// The generator fills the <<assertions>> block: one assertEquals per selected key, plus a class-presence
+// GENERATOR (delete from this line down to the `package` line, and the marker comments in the methods):
+// [ALWAYS GENERATED] -> src/test/java/{{PKG_PATH}}/ConfigMatchesSelectionTest.java. See SKILL.md step 9,
+// "self-check test". The generator fills the <<assertions>> block: one assertEquals per selected key, plus a class-presence
 // check for each selected code fragment. The keys are not only protean.* — a capability owning its own namespace
 // contributes top-level amoeba.* keys (amoeba.skeleton.*, amoeba.interface.*), and flatten() below
 // reaches them the same way. amoeba.skeleton.service-interface is asserted EVEN WHEN IT HOLDS THE DEFAULT: it is
@@ -56,6 +57,7 @@ class ConfigMatchesSelectionTest {
         //   assertEquals(false, cfg.get("protean.gate.review-enabled"));
         //   assertEquals(200, cfg.get("protean.trace.capacity"));
         //   assertEquals("in-process", cfg.get("protean.isolation.mode"));
+        //   assertEquals(java.util.List.of("tenant_a", "tenant_b"), cfg.get("protean.worker.db.scopes"));  // a list
         //   assertEquals(true, cfg.get("amoeba.skeleton.service-interface"));  // capability-owned, always asserted
     }
 

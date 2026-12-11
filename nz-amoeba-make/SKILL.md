@@ -135,8 +135,9 @@ Drive from `reference/db-vendors.yaml`:
    to put in `.env`). **Do not ask for the password.** It is written nowhere (`${DB_PASSWORD}`, no fallback),
    so a typed one would only sit in the conversation; name the variable instead.
    The port is therefore **required like the host**: `.env.example` leaves `DB_PORT` empty, compose guards it
-   with `:?`, `deploy.yml` requires `vars.DB_PORT` and `setup.sh` warns while it is unset (the templates'
-   `[existing server]` notes) — otherwise a server on a non-default port silently gets the vendor's.
+   with `:?` (those two and the docs through the templates' `[existing server]` notes), while `deploy.yml`
+   requires `vars.DB_PORT` and `setup.sh` warns while it is unset (both at run time, from `{{HAS_DB_EXTERNAL}}`)
+   — otherwise a server on a non-default port silently gets the vendor's.
 Data access forces `protean.isolation.mode=in-process` (warn if they picked worker/container: those cannot inject
 host beans).
 
@@ -458,8 +459,9 @@ Check, and fix or stop on each:
   Four checks belong to the provisioning DB (the step 7 sub-flow):
   - **seed scope names** — **block** a `worker.db.scopes` entry that, after protean's own normalisation
     (lower-case, every character outside `[a-z0-9_]` becomes `_`), equals a name in
-    `provision_admin.forbidden_scope_names` — `all` plus the vendor's list, with `{{ADMIN_USER}}` / `{{DB}}`
-    filled in. protean uses the name unprefixed as the database/schema AND as the account, and resets that
+    `provision_admin.forbidden_scope_names` — `all` plus the vendor's list, with `{{ADMIN_USER}}` filled in, and
+    `{{DB}}` (the compose database) only for a docker provisioning DB — on an existing server "every name already
+    there" covers it, and `{{DB}}` may name a database on another server altogether. protean uses the name unprefixed as the database/schema AND as the account, and resets that
     account's password: a scope named after the admin locks provisioning out, one named `mysql` hands its
     account the grant tables.
   - **the JDBC driver** — add the vendor's `driver_dep` to `build_deps`. protean declares both drivers
@@ -476,8 +478,10 @@ Check, and fix or stop on each:
     existing server — protean rewrites only `localhost`.
   - **deployment infra ≥ `container`** — the containerised app needs the admin connection handed in: keep the
     `[OPTIONAL auto-provision]` blocks (step 9), which make `WORKER_DB_ADMIN_URL` and
-    `WORKER_DB_ADMIN_PASSWORD` required in `.env`. Say why: `application.yml`'s fallback URL is a `localhost`
-    one, and inside a container that is the container itself. With a docker provisioning DB the app also joins
+    `WORKER_DB_ADMIN_PASSWORD` required in `.env`. Say why: for the docker provisioning DB `application.yml`'s
+    fallback URL is a `localhost` one, and inside a container that is the container itself; for an existing
+    server the fallback is that server's URL, but compose cannot pass a variable only when it is set, and an
+    empty one would override it — so `.env.example` carries the same URL (`[existing provisioning server]`). With a docker provisioning DB the app also joins
     that database's compose network (`[OPTIONAL provision-db network]`). Measured with `worker` isolation:
     modules deployed, and came back after a restart.
   - **an open control plane** — auto-provision with MCP OAuth = no: **warn**, beyond the generic open-surface
@@ -752,7 +756,7 @@ Engine:
     `docker-compose.app.yml.template`, `env.example.template`, `docs/docker.md.template` and
     `docs/secrets.md.template`. A `:?` guard left on a value the app never reads makes the operator invent one;
     an unfilled `{{OAUTH}}` makes CI wait for a discovery document that is never published.
-    The same four files (and `deploy.yml`) carry three more, pruned the same way:
+    The same four files (and `deploy.yml`) carry more, pruned the same way:
     `[OPTIONAL auto-provision]` — keep only with `worker.db.auto-provision`;
     `[OPTIONAL provision-db network]` — keep only with a **docker** provisioning DB (it also marks `deploy.yml`'s
     "Check the provisioning database is up" step and `docs/ci-cd.md`'s "Before the first deploy");
@@ -764,6 +768,9 @@ Engine:
     `[existing server]` — with `{{HAS_DB_EXTERNAL}}` true `DB_PORT` loses its fallback, like `DB_HOST`: empty in
     `.env.example`, `:?` in compose, `none` / required in `docs/docker.md` and a row in `docs/secrets.md`
     (`deploy.yml` reads `DB_EXTERNAL` at run time instead).
+    `[existing provisioning server]` — with auto-provision on an existing server the admin URL's fallback in
+    `application.yml` is that server's URL, not a `localhost` one, and there is no `docker-compose.db.yml`: fill
+    `.env.example`'s `WORKER_DB_ADMIN_URL` with the same URL and reword the sentences each note names.
   - **`docs/*.md` are written for the top of their range — prune them to the level.** `docs/docker.md` and
     `docs/secrets.md` (from `container`) and `docs/ci-cd.md` (from `container + CI`) each open with a
     `GENERATOR` comment listing what to delete without MCP OAuth, without a `spring.datasource`, and below
@@ -779,7 +786,11 @@ Engine:
     image's `PROTEAN_MODULESTORE_DIR` and the mount (inert, and they let the store be switched back) and
     reword the sentences. `docs/docker.md` and `docs/secrets.md` carry `[jdbc module-store]` notes with the
     wording; elsewhere write "the jdbc module-store connects at startup, so a wrong or missing value stops the
-    app" and "unused with the jdbc module-store — modules are kept in the database".
+    app" and "unused with the jdbc module-store — modules are kept in the database". (c) When the store's
+    DataSource is the only one (no data access), "its schema is applied by a human / no tool runs DDL / apply a
+    module's schema yourself" is false for it: no module uses that database, and protean creates its store
+    tables at startup. Write "protean creates its module-store tables at startup — nothing to apply by hand";
+    `setup.sh`'s DDL reminder is one of these (its branch is the one this project takes).
     **no MCP OAuth** — nothing is advertised: there is no `protean.mcp.authorization.resource`, no discovery
     document and no `OAUTH_ISSUER_URI`. A comment that explains a value through them ("the advertised address",
     "discovery hands MCP clients…", "unlike `OAUTH_ISSUER_URI`…", "`SecurityConfig`…") is reworded to what is

@@ -138,9 +138,10 @@
    명령에서 `export DB_HOST=… DB_PORT=… DB_USER=…` 줄로 되돌려 준다(인프라 ≥ `container` 면 `.env` 에 넣을
    값으로). **비밀번호는 묻지 않는다.** 어디에도 쓰이지 않으므로(`${DB_PASSWORD}`, fallback 없음) 입력받아도
    대화에만 남는다. 변수 이름만 알려 준다.
-   그래서 port 도 **host 처럼 필수**다: `.env.example` 은 `DB_PORT` 를 비워 두고, compose 는 `:?` 로 막고,
-   `deploy.yml` 은 `vars.DB_PORT` 를 요구하고, `setup.sh` 는 비어 있으면 경고한다(템플릿의 `[existing server]`
-   메모). 그러지 않으면 기본값이 아닌 port 의 서버가 조용히 vendor 포트로 붙는다.
+   그래서 port 도 **host 처럼 필수**다: `.env.example` 은 `DB_PORT` 를 비워 두고, compose 는 `:?` 로 막고(이 둘과
+   문서는 템플릿의 `[existing server]` 메모로), `deploy.yml` 은 `vars.DB_PORT` 를 요구하고, `setup.sh` 는 비어
+   있으면 경고한다(둘 다 실행 시점에 `{{HAS_DB_EXTERNAL}}` 로). 그러지 않으면 기본값이 아닌 port 의 서버가 조용히
+   vendor 포트로 붙는다.
 
 데이터 접근은 `protean.isolation.mode=in-process` 를 강제한다(worker/container 를 골랐다면 경고할 것 — 그 모드는
 호스트 빈을 주입할 수 없다).
@@ -455,8 +456,9 @@ inert 이므로 하나도 묻지 않는다. `scopes` 를 비워 답하면 `[defa
   (detach/destroy). deprovision-on-undeploy 플래그는 없고, undeploy 는 절대 scope 를 tear down 하지 않는다.
   프로비저닝 DB(step 7 서브플로우)에 딸린 검사가 넷 있다:
   - **seed scope 이름** — `worker.db.scopes` 항목을 protean 방식으로 정규화했을 때(소문자화, `[a-z0-9_]` 밖의 문자는
-    모두 `_`) `provision_admin.forbidden_scope_names` 의 이름(`all` + 벤더 목록, `{{ADMIN_USER}}` / `{{DB}}` 를 채운
-    값)과 같으면 **차단**한다. protean 은 그 이름을 접두어 없이 DB/스키마 이름과 계정 이름으로 쓰고 그 계정의
+    모두 `_`) `provision_admin.forbidden_scope_names` 의 이름(`all` + 벤더 목록. `{{ADMIN_USER}}` 를 채우고,
+    `{{DB}}`(compose 데이터베이스)는 docker 프로비저닝 DB 일 때만 — 기존 서버에서는 "이미 있는 모든 이름"이 그것을
+    덮고, `{{DB}}` 가 아예 다른 서버의 데이터베이스일 수도 있다)과 같으면 **차단**한다. protean 은 그 이름을 접두어 없이 DB/스키마 이름과 계정 이름으로 쓰고 그 계정의
     비밀번호를 재설정한다: admin 과 같은 이름의 scope 는 프로비저닝을 잠그고, `mysql` 이라는 scope 는 그 계정에
     grant 테이블을 내준다.
   - **JDBC 드라이버** — 벤더의 `driver_dep` 를 `build_deps` 에 더한다. protean 은 두 드라이버를 `optional` 로
@@ -472,8 +474,10 @@ inert 이므로 하나도 묻지 않는다. `scopes` 를 비워 답하면 `[defa
     않는다 — protean 은 `localhost` 만 바꿔 쓴다.
   - **배포 인프라 ≥ `container`** — 컨테이너로 띄운 앱에는 admin 연결을 넘겨 줘야 한다:
     `[OPTIONAL auto-provision]` 블록을 남긴다(step 9). 그러면 `.env` 에서 `WORKER_DB_ADMIN_URL` 과
-    `WORKER_DB_ADMIN_PASSWORD` 가 필수가 된다. 이유를 말한다: `application.yml` 의 fallback URL 은 `localhost`
-    인데 컨테이너 안에서 그것은 컨테이너 자신이다. docker 프로비저닝 DB 라면 앱이 그 데이터베이스의 compose
+    `WORKER_DB_ADMIN_PASSWORD` 가 필수가 된다. 이유를 말한다: docker 프로비저닝 DB 면 `application.yml` 의
+    fallback URL 은 `localhost` 인데 컨테이너 안에서 그것은 컨테이너 자신이다. 기존 서버면 fallback 이 그 서버의
+    URL 이지만, compose 는 값이 있을 때만 변수를 넘길 수 없고 빈 값은 그 fallback 을 덮어쓴다 — 그래서
+    `.env.example` 이 같은 URL 을 담는다(`[existing provisioning server]`). docker 프로비저닝 DB 라면 앱이 그 데이터베이스의 compose
     네트워크에도 붙는다(`[OPTIONAL provision-db network]`). `worker` 격리로 실측했다: 모듈이 배포됐고 재기동
     뒤에도 돌아왔다.
   - **열린 제어면** — auto-provision 인데 MCP OAuth = 아니오: 일반적인 열린 표면 경고에 더해 **경고**한다.
@@ -750,7 +754,7 @@ infra 가 선택을 따르게 하는 셋:
     `docker-compose.app.yml.template`, `env.example.template`, `docs/docker.md.template`,
     `docs/secrets.md.template` 에 있다. 앱이 읽지 않는 값에 `:?` 가드를 남기면 운영자가 값을 지어 넣어야 하고,
     `{{OAUTH}}` 를 안 채우면 CI 가 나오지 않는 discovery 문서를 끝까지 기다린다.
-    같은 네 파일(과 `deploy.yml`)에 표식이 셋 더 있고 같은 식으로 가지치기한다:
+    같은 네 파일(과 `deploy.yml`)에 표식이 더 있고 같은 식으로 가지치기한다:
     `[OPTIONAL auto-provision]` — `worker.db.auto-provision` 일 때만 남긴다.
     `[OPTIONAL provision-db network]` — **docker** 프로비저닝 DB 일 때만 남긴다(`deploy.yml` 의 「Check the
     provisioning database is up」 단계와 `docs/ci-cd.md` 의 「Before the first deploy」 절에도 붙어 있다).
@@ -762,6 +766,9 @@ infra 가 선택을 따르게 하는 셋:
     `[existing server]` — `{{HAS_DB_EXTERNAL}}` 가 true 면 `DB_PORT` 도 `DB_HOST` 처럼 fallback 이 없다:
     `.env.example` 에서 비우고, compose 에서 `:?`, `docs/docker.md` 에서 `none` / 필수, `docs/secrets.md` 에 행을
     더한다(`deploy.yml` 은 대신 실행 시점에 `DB_EXTERNAL` 을 읽는다).
+    `[existing provisioning server]` — auto-provision 이 기존 서버면 `application.yml` 의 admin URL fallback 은
+    `localhost` 가 아니라 그 서버의 URL 이고, `docker-compose.db.yml` 은 없다: `.env.example` 의
+    `WORKER_DB_ADMIN_URL` 을 같은 URL 로 채우고, 각 메모가 가리키는 문장을 고쳐 쓴다.
   - **`docs/*.md` 는 자기 범위의 최상위 수준 기준으로 쓰여 있다 — 수준에 맞게 가지치기한다.** `docs/docker.md` 와
     `docs/secrets.md`(`container` 부터), `docs/ci-cd.md`(`container + CI` 부터)는 각각 MCP OAuth 가 없을 때,
     `spring.datasource` 가 없을 때, `full` 미만일 때(`[full ONLY]`: deploy 워크플로 · 러너 키트 · GitHub Actions
@@ -777,7 +784,11 @@ infra 가 선택을 따르게 하는 셋:
     마운트는 그대로 두고(inert 이고, store 를 되돌릴 수 있게 해 준다) 문장만 고친다. `docs/docker.md` 와
     `docs/secrets.md` 에는 문구를 담은 `[jdbc module-store]` 주석이 있다. 그 밖의 파일에서는 "the jdbc
     module-store connects at startup, so a wrong or missing value stops the app" 와 "unused with the jdbc
-    module-store — modules are kept in the database" 로 쓴다.
+    module-store — modules are kept in the database" 로 쓴다. (c) store 의 DataSource 가 유일한 DataSource 면(데이터
+    접근 없음) "스키마는 사람이 적용한다 / DDL 을 실행하는 도구가 없다 / 모듈 스키마를 직접 적용하라"는 그 DB 에
+    대해 틀린 말이다: 그 DB 를 쓰는 모듈이 없고, store 테이블은 protean 이 기동 시 만든다. "protean creates its
+    module-store tables at startup — nothing to apply by hand" 로 쓴다. `setup.sh` 의 DDL 안내도 여기 든다(그
+    분기는 이 프로젝트가 타는 쪽이다).
     **MCP OAuth 없음** — 광고되는 것이 없다: `protean.mcp.authorization.resource` 도, discovery 문서도,
     `OAUTH_ISSUER_URI` 도 없다. 그것들로 값을 설명하는 주석("the advertised address", "discovery hands MCP
     clients…", "unlike `OAUTH_ISSUER_URI`…", "`SecurityConfig`…")은 남는 사실 — `SERVER_PORT` 는 바인드 포트이자

@@ -26,6 +26,10 @@
 #                             (A DataSource that only backs the jdbc module-store counts as a server DB here.)
 #     [OPTIONAL auto-provision]  keep only when protean.worker.db.auto-provision is true: the provisioning ADMIN
 #                             connection. Otherwise delete the block.
+#     [existing provisioning server]  with auto-provision on an EXISTING server, reword the block's ★ paragraph
+#                             and the URL guard's message: application.yml's fallback is that server's URL, not
+#                             a localhost one, and there is no docker-compose.db.yml — "required here because an
+#                             empty value would override application.yml's URL; .env.example carries the same".
 #     [OPTIONAL provision-db network]  keep only when the provisioning database is the docker one
 #                             (docker-compose.db.yml). BOTH parts go together: the `networks:` list on the app
 #                             service and the top-level `networks:` at the end of the file.

@@ -136,6 +136,8 @@ if [ "${HAS_DB_EXTERNAL}" = "true" ]; then
   still start — Hikari connects lazily — and the failure will surface at the first query."
   fi
 
+  # GENERATOR: when this DataSource only backs the jdbc module-store (no data access), replace the next two lines
+  # with:  echo "  protean creates its module-store tables in '${DB_NAME}' at startup — nothing to apply by hand."
   # ★ NO TOOL RUNS DDL. Say it here, because the deploy-time failure is far from this point.
   echo "  Reminder: apply the schema to '${DB_NAME}' before the first module deploy (no tool runs DDL)."
 fi

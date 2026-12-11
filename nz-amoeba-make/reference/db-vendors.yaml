@@ -107,7 +107,8 @@ provision_admin:
   forbidden_scope_names:
     all:
       - "{{ADMIN_USER}}"       # the admin would reset its own password and lock provisioning out
-      - "{{DB}}"               # docker: the compose database and its healthcheck account
+      - "{{DB}}"               # docker: the compose database and its healthcheck account (docker only —
+                               # on an existing server the line below covers it)
     mysql: [mysql, sys, information_schema, performance_schema]
     # measured: a scope named `mysql` hands its account ALL on the grant tables (it read mysql.user), and
     # destroying that scope would be DROP DATABASE mysql.

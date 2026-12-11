@@ -37,7 +37,8 @@ If the coordinate is a released version already on Maven Central, skip this step
      · A spring.datasource on an EXISTING server (no docker database): delete the section, and open the next
        section with this line instead — "The database is an already-running server: export `DB_HOST` /
        `DB_PORT` / `DB_USER` / `DB_PASSWORD` before starting (see `application.yml`). No tool runs DDL —
-       apply a module's schema yourself."
+       apply a module's schema yourself." When that DataSource only backs the jdbc module-store, end it with
+       "protean creates its module-store tables at startup." instead of the DDL sentence.
      · Keep the [auto-provision ONLY] paragraph only for the provisioning database. -->
 ## 2. Start the database
 
@@ -143,7 +144,8 @@ curl -s localhost:{{PORT}}/platform/mcp -H "Authorization: Bearer $TOKEN" -H 'Co
      DATABASE + account per scope; PostgreSQL: one SCHEMA + role per scope, inside database `{{DB}}`. Keep the
      TLS bullet for MySQL only. In "Names a scope must never take" list `provision_admin.forbidden_scope_names`
      (`all` + the vendor's) with the values filled in; for an EXISTING server add "and every database, schema,
-     account and role already on that server". Replace "docker" wording when the server is an existing one. -->
+     account and role already on that server" and drop the `{{DB}}` item (it names the compose database).
+     Replace "docker" wording when the server is an existing one. -->
 ### Deploying under auto-provision — every module names a scope
 
 `protean.worker.db.auto-provision: true` turns a deploy into "select a **scope**". A scope is a DB tenant: the unit

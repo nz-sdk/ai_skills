@@ -88,6 +88,12 @@ services:
       #   DB_HOST=<the sidecar's service name> in .env for the sidecar path. GENERATOR: drop this paragraph
       #   with the overlay.
       DB_HOST: ${DB_HOST:?set DB_HOST in .env. The application.yml fallback is `localhost`, which inside this container means the container itself — it will never reach an external database}
+      # [existing server] GENERATOR: with {{HAS_DB_EXTERNAL}} true (an EXISTING mysql / postgresql server) replace
+      #   the two comment lines and the DB_PORT line below with these three, then delete this note:
+      #     # No fallback: the server's port is in no committed file, and the vendor's {{DB_PORT_DEFAULT}} in
+      #     # application.yml is right only if it listens there.
+      #     DB_PORT: ${DB_PORT:?set DB_PORT in .env to the port your database server listens on}
+      #   For a docker database (it listens on the vendor's port) just delete this note.
       # The fallback is the VENDOR's port (db-vendors.yaml default_port), so an omitted DB_PORT cannot override
       # application.yml with another vendor's number.
       DB_PORT: ${DB_PORT:-{{DB_PORT_DEFAULT}}}

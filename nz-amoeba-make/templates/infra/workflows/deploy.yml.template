@@ -108,10 +108,12 @@ jobs:
       COMPOSE_FILE: ${{ inputs.compose_files || 'docker-compose.yml' }}
       # ★ GENERATOR: filled at generation, same meaning as in ci.yml. SECURED_MCP = 'true' when
       #   protean.mcp.authorization.resource is set. DB_VENDOR = mysql | postgresql | h2 | other | none.
+      #   DB_EXTERNAL = 'true' when that database is an EXISTING server ({{HAS_DB_EXTERNAL}}), 'false' for docker.
       #   The .env step and the smoke branch on them, so a project without OAuth or without a server database
       #   is not asked for values it never reads.
       SECURED_MCP: '{{OAUTH}}'
       DB_VENDOR: '{{DB_VENDOR}}'
+      DB_EXTERNAL: '{{HAS_DB_EXTERNAL}}'
 
     steps:
       # ★ The label alone is not enough — anyone can attach a label to any runner in the GitHub UI, and a new
@@ -157,7 +159,8 @@ jobs:
           IMAGE_TAG=${{ github.sha }}
           EOF
           # Only the keys this configuration reads are written and required — the same set docker-compose.yml
-          # guards with :?. The DB_PORT fallback is the VENDOR's port ({{DB_PORT_DEFAULT}}), not always 3306.
+          # guards with :?. DB_PORT falls back to the VENDOR's port ({{DB_PORT_DEFAULT}}, not always 3306) only for a
+          # docker database; an existing server's port is in no committed file, so there it is required too.
           required=""
           if [ "$SECURED_MCP" = "true" ]; then
             cat >> .env <<EOF
@@ -167,9 +170,15 @@ jobs:
           fi
           case "$DB_VENDOR" in
             mysql|postgresql)
+              db_port='${{ vars.DB_PORT }}'
+              if [ "$DB_EXTERNAL" = "true" ]; then
+                required="$required DB_PORT"
+              else
+                db_port="${db_port:-{{DB_PORT_DEFAULT}}}"
+              fi
               cat >> .env <<EOF
           DB_HOST=${{ vars.DB_HOST }}
-          DB_PORT=${{ vars.DB_PORT || '{{DB_PORT_DEFAULT}}' }}
+          DB_PORT=$db_port
           DB_USER=${{ vars.DB_USER }}
           DB_PASSWORD=${{ secrets.DB_PASSWORD }}
           EOF

@@ -138,6 +138,9 @@
    명령에서 `export DB_HOST=… DB_PORT=… DB_USER=…` 줄로 되돌려 준다(인프라 ≥ `container` 면 `.env` 에 넣을
    값으로). **비밀번호는 묻지 않는다.** 어디에도 쓰이지 않으므로(`${DB_PASSWORD}`, fallback 없음) 입력받아도
    대화에만 남는다. 변수 이름만 알려 준다.
+   그래서 port 도 **host 처럼 필수**다: `.env.example` 은 `DB_PORT` 를 비워 두고, compose 는 `:?` 로 막고,
+   `deploy.yml` 은 `vars.DB_PORT` 를 요구하고, `setup.sh` 는 비어 있으면 경고한다(템플릿의 `[existing server]`
+   메모). 그러지 않으면 기본값이 아닌 port 의 서버가 조용히 vendor 포트로 붙는다.
 
 데이터 접근은 `protean.isolation.mode=in-process` 를 강제한다(worker/container 를 골랐다면 경고할 것 — 그 모드는
 호스트 빈을 주입할 수 없다).
@@ -562,8 +565,8 @@ inert 이므로 하나도 묻지 않는다. `scopes` 를 비워 답하면 `[defa
 
 **★ 사용자가 입력하지 않지만 생성기가 채워야 하는 플레이스홀더** — 각각 템플릿이 분기하는 값이고, 안 채우면
 조용히 "false" 로 읽힌다: `{{NAME_KEBAB}}`, `{{IS_SNAPSHOT}}`, `{{HAS_DB_DOCKER}}`,
-`{{HAS_DB_EXTERNAL}}`(연결 방식이 `existing`/`other` 인 데이터 접근 — `setup.sh` 의 외부 DB 프리플라이트를
-켜는 값), `{{ISOLATION}}`, `{{WORKER_RUNTIME}}`, `{{SIDECAR_*}}`, `{{OAUTH}}`, `{{REPO_URL}}`, 그리고 생성되는
+`{{HAS_DB_EXTERNAL}}`(연결 방식이 `existing`/`other` 인 데이터 접근 — `setup.sh` 의 외부 DB 프리플라이트,
+`deploy.yml` 의 `DB_EXTERNAL`, `[existing server]` 메모를 켜는 값), `{{ISOLATION}}`, `{{WORKER_RUNTIME}}`, `{{SIDECAR_*}}`, `{{OAUTH}}`, `{{REPO_URL}}`, 그리고 생성되는
 infra 가 선택을 따르게 하는 셋:
 - `{{DB_VENDOR}}` — `mysql` | `postgresql` | `h2` | `other` | `none`: 앱의 `spring.datasource` 의 vendor 다 —
   step 4 의 것이거나, jdbc module-store 만 DataSource 를 가질 때는 store DB 서브플로우의 것. `none` =
@@ -732,8 +735,8 @@ infra 가 선택을 따르게 하는 셋:
   `{{NAME}}`, `{{NAME_KEBAB}}`(= `{{NAME}}` 의 `_`→`-`. 컨테이너·볼륨·compose 프로젝트 이름을 만든다),
   `{{PKG}}`, `{{PORT}}`, `{{DB}}`, 그리고 `full` 수준에서는 `{{REPO_URL}}` 을 치환한다.
   틀리기 쉬운 것:
-  - **★ infra 는 선택을 따른다 — 모든 infra 파일에서 `{{OAUTH}}` / `{{DB_VENDOR}}` / `{{DB_PORT_DEFAULT}}` 를
-    채우고, 표시 두 가지를 가지치기한다.** `ci.yml` · `deploy.yml` · Dockerfile `HEALTHCHECK` 는 채워진 값으로
+  - **★ infra 는 선택을 따른다 — 모든 infra 파일에서 `{{OAUTH}}` / `{{DB_VENDOR}}` / `{{DB_PORT_DEFAULT}}` /
+    `{{HAS_DB_EXTERNAL}}` 를 채우고, 표시 두 가지를 가지치기한다.** `ci.yml` · `deploy.yml` · Dockerfile `HEALTHCHECK` 는 채워진 값으로
     실행 시점에 분기한다(준비 판정, discovery 스모크, DB 컨테이너, 필수 `.env` 키) — 손으로 고치지 않는다.
     compose 는 분기할 수 없으므로 거기서는 지운다:
     `[OPTIONAL secured MCP]` — MCP OAuth 가 없으면 `OAUTH_ISSUER_URI` 블록을 지운다.
@@ -751,6 +754,9 @@ infra 가 선택을 따르게 하는 셋:
     `NAME: ${NAME:?set NAME in .env}`, `.env.example` 에서는 빈 `NAME=`, `deploy.yml` 에서는
     `echo "NAME=${{ secrets.NAME }}" >> .env` 와 `required="$required NAME"` 한 쌍이다. `ci.yml` 에는 필요 없다:
     그 스모크는 모듈을 배포하지 않고, protean 은 이 값들을 그때에만 읽는다.
+    `[existing server]` — `{{HAS_DB_EXTERNAL}}` 가 true 면 `DB_PORT` 도 `DB_HOST` 처럼 fallback 이 없다:
+    `.env.example` 에서 비우고, compose 에서 `:?`, `docs/docker.md` 에서 `none` / 필수, `docs/secrets.md` 에 행을
+    더한다(`deploy.yml` 은 대신 실행 시점에 `DB_EXTERNAL` 을 읽는다).
   - **`docs/*.md` 는 자기 범위의 최상위 수준 기준으로 쓰여 있다 — 수준에 맞게 가지치기한다.** `docs/docker.md` 와
     `docs/secrets.md`(`container` 부터), `docs/ci-cd.md`(`container + CI` 부터)는 각각 MCP OAuth 가 없을 때,
     `spring.datasource` 가 없을 때, `full` 미만일 때(`[full ONLY]`: deploy 워크플로 · 러너 키트 · GitHub Actions
@@ -874,7 +880,7 @@ infra 가 선택을 따르게 하는 셋:
   `./gradlew run`. `{{DB_COMPOSE_FILE}}` 과 `{{DB_PORT_DEFAULT}}`(위)를 채운다.
   `{{IS_SNAPSHOT}}`(버전이 `-SNAPSHOT` 로 끝나는지), **`{{HAS_DB_EXTERNAL}}`**(같은 조건이지만 연결 방식이
   `existing`/`other` 인 경우 — 외부 DB 프리플라이트를 켠다: `DB_PASSWORD` 존재, `DB_HOST` 가 조용히
-  `localhost` 로 떨어지지 않는지, TCP 프로브, 그리고 DDL 을 실행하는 도구가 없다는 안내.
+  `localhost` 로 떨어지지 않는지, `DB_PORT` 가 조용히 vendor 포트로 떨어지지 않는지, TCP 프로브, 그리고 DDL 을 실행하는 도구가 없다는 안내.
   `docker-compose.app.yml.template` 이 "setup.sh 의 검사"라고 말할 때 가리키는 것이 이 블록이므로 둘이
   어긋나면 안 된다), `{{HAS_DB_DOCKER}}`(데이터 접근, jdbc-store DataSource 또는 step 7 의
   프로비저닝 DB 가 선택되고 연결 방식이 docker), `{{ISOLATION}}`(격리 모드 — `container` 일 때 스크립트가 Docker 를 확인한다),

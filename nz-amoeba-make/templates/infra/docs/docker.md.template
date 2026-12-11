@@ -8,6 +8,8 @@
                                 only DB_USER and DB_PASSWORD. (A jdbc module-store DataSource counts as a
                                 server DB.) With no spring.datasource at all also delete the troubleshooting row
                                 "First module deploy fails on the database".
+       [existing server]      — with {{HAS_DB_EXTERNAL}} true (an existing mysql / postgresql server) the DB_PORT
+                                row reads Default `none`, Required **Yes**: docker-compose.yml guards it with :?.
        [OPTIONAL auto-provision] — keep the two WORKER_DB_ADMIN_* rows, the "Scope provisioning" section and its
                                 troubleshooting rows only when protean.worker.db.auto-provision is on.
      Without MCP OAuth, [OPTIONAL secured MCP] also covers: the "Both sides of `ports`" section's paragraph

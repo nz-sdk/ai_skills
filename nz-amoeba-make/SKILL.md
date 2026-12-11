@@ -134,6 +134,9 @@ Drive from `reference/db-vendors.yaml`:
    the `export DB_HOST=… DB_PORT=… DB_USER=…` lines of the run commands (at infra ≥ `container`: as the values
    to put in `.env`). **Do not ask for the password.** It is written nowhere (`${DB_PASSWORD}`, no fallback),
    so a typed one would only sit in the conversation; name the variable instead.
+   The port is therefore **required like the host**: `.env.example` leaves `DB_PORT` empty, compose guards it
+   with `:?`, `deploy.yml` requires `vars.DB_PORT` and `setup.sh` warns while it is unset (the templates'
+   `[existing server]` notes) — otherwise a server on a non-default port silently gets the vendor's.
 Data access forces `protean.isolation.mode=in-process` (warn if they picked worker/container: those cannot inject
 host beans).
 
@@ -566,7 +569,7 @@ substituting: `{{COORD}}` = `org.htcom:protean`, `{{VERSION}}` = `0.0.2`. Templa
 **★ Placeholders the generator must fill that are NOT typed by the user**, listed here because each is a boolean
 the templates branch on and an unset one silently reads as "false": `{{NAME_KEBAB}}`, `{{IS_SNAPSHOT}}`,
 `{{HAS_DB_DOCKER}}`, `{{HAS_DB_EXTERNAL}}` (data access whose connection mode is `existing` or `other` — this is
-what arms `setup.sh`'s external-DB preflight), `{{ISOLATION}}`, `{{WORKER_RUNTIME}}`, `{{SIDECAR_*}}`,
+what arms `setup.sh`'s external-DB preflight, `deploy.yml`'s `DB_EXTERNAL` and the `[existing server]` notes), `{{ISOLATION}}`, `{{WORKER_RUNTIME}}`, `{{SIDECAR_*}}`,
 `{{OAUTH}}`, `{{REPO_URL}}`, and three that keep the generated infra in step with the selection:
 - `{{DB_VENDOR}}` — `mysql` | `postgresql` | `h2` | `other` | `none`: the vendor of the app's
   `spring.datasource` — step 4's, or the store-DB sub-flow's when only the jdbc module-store has one; `none` =
@@ -733,8 +736,8 @@ Engine:
   Substitute `{{NAME}}`, `{{NAME_KEBAB}}` (= `{{NAME}}` with `_`→`-`; it names containers, volumes and the
   compose project), `{{PKG}}`, `{{PORT}}`, `{{DB}}`, and at the `full` level `{{REPO_URL}}`.
   Things to get right:
-  - **★ THE INFRA FOLLOWS THE SELECTION — fill `{{OAUTH}}` / `{{DB_VENDOR}}` / `{{DB_PORT_DEFAULT}}` in every
-    infra file, and prune two markers.** `ci.yml`, `deploy.yml` and the Dockerfile `HEALTHCHECK` branch on the
+  - **★ THE INFRA FOLLOWS THE SELECTION — fill `{{OAUTH}}` / `{{DB_VENDOR}}` / `{{DB_PORT_DEFAULT}}` /
+    `{{HAS_DB_EXTERNAL}}` in every infra file, and prune two markers.** `ci.yml`, `deploy.yml` and the Dockerfile `HEALTHCHECK` branch on the
     filled values at run time (readiness, the discovery smokes, the database container, which `.env` keys are
     required), so do not hand-edit those. Compose cannot branch, so there you prune:
     `[OPTIONAL secured MCP]` — without MCP OAuth delete the `OAUTH_ISSUER_URI` block;
@@ -752,6 +755,9 @@ Engine:
     that is `NAME: ${NAME:?set NAME in .env}`; in `.env.example` an empty `NAME=`; in `deploy.yml` the pair
     `echo "NAME=${{ secrets.NAME }}" >> .env` and `required="$required NAME"`. `ci.yml` needs none of them: its
     smokes never deploy a module, and protean reads these values only then.
+    `[existing server]` — with `{{HAS_DB_EXTERNAL}}` true `DB_PORT` loses its fallback, like `DB_HOST`: empty in
+    `.env.example`, `:?` in compose, `none` / required in `docs/docker.md` and a row in `docs/secrets.md`
+    (`deploy.yml` reads `DB_EXTERNAL` at run time instead).
   - **`docs/*.md` are written for the top of their range — prune them to the level.** `docs/docker.md` and
     `docs/secrets.md` (from `container`) and `docs/ci-cd.md` (from `container + CI`) each open with a
     `GENERATOR` comment listing what to delete without MCP OAuth, without a `spring.datasource`, and below
@@ -883,8 +889,8 @@ Engine:
   `./gradlew run`. Fill `{{DB_COMPOSE_FILE}}` and `{{DB_PORT_DEFAULT}}` (above),
   `{{IS_SNAPSHOT}}` (version ends with `-SNAPSHOT`) and `{{HAS_DB_DOCKER}}` (data access, a jdbc-store DataSource
   OR the provisioning DB of step 7 selected AND connection = docker), **`{{HAS_DB_EXTERNAL}}`** (the same but connection = `existing`/`other` —
-  arms the external-DB preflight: `DB_PASSWORD` present, `DB_HOST` not silently falling back to `localhost`, a
-  TCP probe, and the reminder that no tool runs DDL. That block is what
+  arms the external-DB preflight: `DB_PASSWORD` present, `DB_HOST` not silently falling back to `localhost`,
+  `DB_PORT` not silently falling back to the vendor's port, a TCP probe, and the reminder that no tool runs DDL. That block is what
   `docker-compose.app.yml.template` means when it says "setup.sh's check", so the two must not drift),
   `{{ISOLATION}}` (the isolation mode — the script checks Docker when it is
   `container`), and the sidecar trio `{{WORKER_RUNTIME}}` (`embed`|`sidecar`, `embed` when isolation is

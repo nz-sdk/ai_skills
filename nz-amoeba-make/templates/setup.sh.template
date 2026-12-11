@@ -120,6 +120,12 @@ if [ "${HAS_DB_EXTERNAL}" = "true" ]; then
     warn "DB_HOST is unset, so the application.yml fallback 'localhost' applies. That is correct only if the
   database runs on this machine. Inside a container it means the container itself."
   fi
+  # Same for DB_PORT: its fallback is the VENDOR's port, which an existing server need not listen on — and a wrong
+  # port surfaces only as a connection refused at the first query. (A typed "other" URL carries its own port.)
+  if [ -z "${DB_PORT:-}" ] && [ -n "${DB_PORT_DEFAULT}" ]; then
+    warn "DB_PORT is unset, so the application.yml fallback ${DB_PORT_DEFAULT} (the vendor's default) applies. Set
+  it if your server listens on another port:  export DB_PORT=<port>"
+  fi
 
   # Reachability probe. A WARNING, not an error: a VPN or firewall rule may legitimately come up after this
   # script, and refusing to start the server for that would be wrong. bash's /dev/tcp needs no extra tooling.

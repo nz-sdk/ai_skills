@@ -568,7 +568,8 @@ substituting: `{{COORD}}` = `org.htcom:protean`, `{{VERSION}}` = `0.0.2`. Templa
 
 **★ Placeholders the generator must fill that are NOT typed by the user**, listed here because each is a boolean
 the templates branch on and an unset one silently reads as "false": `{{NAME_KEBAB}}`, `{{IS_SNAPSHOT}}`,
-`{{HAS_DB_DOCKER}}`, `{{HAS_DB_EXTERNAL}}` (data access whose connection mode is `existing` or `other` — this is
+`{{HAS_DB_DOCKER}}`, `{{HAS_DB_EXTERNAL}}` (data access, or a DataSource that only backs the jdbc module-store,
+whose connection mode is `existing` or `other` — never the provisioning DB of step 7, see `{{DB_VENDOR}}` below; this is
 what arms `setup.sh`'s external-DB preflight, `deploy.yml`'s `DB_EXTERNAL` and the `[existing server]` notes), `{{ISOLATION}}`, `{{WORKER_RUNTIME}}`, `{{SIDECAR_*}}`,
 `{{OAUTH}}`, `{{REPO_URL}}`, and three that keep the generated infra in step with the selection:
 - `{{DB_VENDOR}}` — `mysql` | `postgresql` | `h2` | `other` | `none`: the vendor of the app's
@@ -888,8 +889,9 @@ Engine:
   `worker.runtime=sidecar`, free port) → `docker compose -f {{DB_COMPOSE_FILE}} up -d --wait` (if docker DB) →
   `./gradlew run`. Fill `{{DB_COMPOSE_FILE}}` and `{{DB_PORT_DEFAULT}}` (above),
   `{{IS_SNAPSHOT}}` (version ends with `-SNAPSHOT`) and `{{HAS_DB_DOCKER}}` (data access, a jdbc-store DataSource
-  OR the provisioning DB of step 7 selected AND connection = docker), **`{{HAS_DB_EXTERNAL}}`** (the same but connection = `existing`/`other` —
-  arms the external-DB preflight: `DB_PASSWORD` present, `DB_HOST` not silently falling back to `localhost`,
+  OR the provisioning DB of step 7 selected AND connection = docker), **`{{HAS_DB_EXTERNAL}}`** (data access or a jdbc-store DataSource with connection = `existing`/`other` —
+  NOT the provisioning DB, whose admin URL carries its own host and port and whose password is a `{{SECRET_ENVS}}`
+  name; true there would demand a `DB_PASSWORD` nothing reads. It arms the external-DB preflight: `DB_PASSWORD` present, `DB_HOST` not silently falling back to `localhost`,
   `DB_PORT` not silently falling back to the vendor's port, a TCP probe, and the reminder that no tool runs DDL. That block is what
   `docker-compose.app.yml.template` means when it says "setup.sh's check", so the two must not drift),
   `{{ISOLATION}}` (the isolation mode — the script checks Docker when it is

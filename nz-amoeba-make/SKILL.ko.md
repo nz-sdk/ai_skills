@@ -565,7 +565,8 @@ inert 이므로 하나도 묻지 않는다. `scopes` 를 비워 답하면 `[defa
 
 **★ 사용자가 입력하지 않지만 생성기가 채워야 하는 플레이스홀더** — 각각 템플릿이 분기하는 값이고, 안 채우면
 조용히 "false" 로 읽힌다: `{{NAME_KEBAB}}`, `{{IS_SNAPSHOT}}`, `{{HAS_DB_DOCKER}}`,
-`{{HAS_DB_EXTERNAL}}`(연결 방식이 `existing`/`other` 인 데이터 접근 — `setup.sh` 의 외부 DB 프리플라이트,
+`{{HAS_DB_EXTERNAL}}`(연결 방식이 `existing`/`other` 인 데이터 접근, 또는 jdbc module-store 만 받치는 DataSource —
+step 7 의 프로비저닝 DB 는 아니다(아래 `{{DB_VENDOR}}`). `setup.sh` 의 외부 DB 프리플라이트,
 `deploy.yml` 의 `DB_EXTERNAL`, `[existing server]` 메모를 켜는 값), `{{ISOLATION}}`, `{{WORKER_RUNTIME}}`, `{{SIDECAR_*}}`, `{{OAUTH}}`, `{{REPO_URL}}`, 그리고 생성되는
 infra 가 선택을 따르게 하는 셋:
 - `{{DB_VENDOR}}` — `mysql` | `postgresql` | `h2` | `other` | `none`: 앱의 `spring.datasource` 의 vendor 다 —
@@ -878,8 +879,9 @@ infra 가 선택을 따르게 하는 셋:
   mavenLocal 의 protean jar, docker DB 면 Docker 데몬 + compose, `worker.runtime=sidecar` 면 sidecar 아티팩트,
   포트 사용 가능 여부) → `docker compose -f {{DB_COMPOSE_FILE}} up -d --wait`(docker DB 인 경우) →
   `./gradlew run`. `{{DB_COMPOSE_FILE}}` 과 `{{DB_PORT_DEFAULT}}`(위)를 채운다.
-  `{{IS_SNAPSHOT}}`(버전이 `-SNAPSHOT` 로 끝나는지), **`{{HAS_DB_EXTERNAL}}`**(같은 조건이지만 연결 방식이
-  `existing`/`other` 인 경우 — 외부 DB 프리플라이트를 켠다: `DB_PASSWORD` 존재, `DB_HOST` 가 조용히
+  `{{IS_SNAPSHOT}}`(버전이 `-SNAPSHOT` 로 끝나는지), **`{{HAS_DB_EXTERNAL}}`**(데이터 접근 또는 jdbc-store DataSource 의
+  연결 방식이 `existing`/`other` 인 경우. 프로비저닝 DB 는 아니다 — 그 admin URL 은 host 와 port 를 스스로 갖고
+  비밀번호는 `{{SECRET_ENVS}}` 이름이라, true 로 두면 아무도 읽지 않는 `DB_PASSWORD` 를 요구하게 된다. 외부 DB 프리플라이트를 켠다: `DB_PASSWORD` 존재, `DB_HOST` 가 조용히
   `localhost` 로 떨어지지 않는지, `DB_PORT` 가 조용히 vendor 포트로 떨어지지 않는지, TCP 프로브, 그리고 DDL 을 실행하는 도구가 없다는 안내.
   `docker-compose.app.yml.template` 이 "setup.sh 의 검사"라고 말할 때 가리키는 것이 이 블록이므로 둘이
   어긋나면 안 된다), `{{HAS_DB_DOCKER}}`(데이터 접근, jdbc-store DataSource 또는 step 7 의

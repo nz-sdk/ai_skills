@@ -38,7 +38,9 @@ If the coordinate is a released version already on Maven Central, skip this step
        section with this line instead — "The `spring.datasource` database is an already-running server: export `DB_HOST` /
        `DB_PORT` / `DB_USER` / `DB_PASSWORD` before starting (see `application.yml`). No tool runs DDL —
        apply a module's schema yourself." When that DataSource only backs the jdbc module-store, end it with
-       "protean creates its module-store tables at startup." instead of the DDL sentence.
+       "protean creates its module-store tables at startup." instead of the DDL sentence. When its URL is the
+       vendor's `url_existing_no_tls` (step 4), add "The connection is not encrypted: the server was given as one
+       without TLS." — PostgreSQL: "…is encrypted only if the server offers TLS (the driver's `sslmode=prefer`)."
      · Keep the [auto-provision ONLY] paragraph only for the provisioning database. -->
 ## 2. Start the database
 
@@ -64,6 +66,23 @@ Export `<SECRET_ENVS names>` first. `application.yml` reads each with no fallbac
 error at startup: Spring passes the literal `${…}` on as the secret, which fails only where it is first used.
 `./setup.sh` names the missing ones before it starts the server.
 <!-- [/OPTIONAL secret envs] -->
+
+<!-- [existing provisioning server] GENERATOR: keep the part below only for auto-provision on an EXISTING mysql /
+     postgresql server (not a custom dialect). Write the vendor's admin URL in the export line with `<host>` and
+     `<port>` left as they are — MySQL `jdbc:mysql://<host>:<port>/?sslMode=REQUIRED`, PostgreSQL
+     `jdbc:postgresql://<host>:<port>/<the database>` plus `?sslmode=require` when step 7 chose TLS. -->
+The provisioning server is an already-running one. Before the first deploy a DBA runs
+[`db/provision-admin.sql`](db/provision-admin.sql) once — its header says how; the admin password goes into a copy
+outside the repository, never into the file. Then point the app at the server:
+
+```bash
+export WORKER_DB_ADMIN_URL='jdbc:mysql://<host>:<port>/?sslMode=REQUIRED'
+export WORKER_DB_ADMIN_PASSWORD=<the password that script set>
+```
+
+`application.yml`'s fallback for `WORKER_DB_ADMIN_URL` is a `localhost` URL, the publish-safe default: the
+server's host and port are in no committed file. `./setup.sh` warns while it is unset.
+<!-- [/existing provisioning server] -->
 
 <!-- [OPTIONAL container isolation] GENERATOR: with protean.isolation.mode=container and
      protean.worker.runtime=embed (the default), put `./gradlew bootJar` on the line before `./gradlew run` in the
@@ -165,8 +184,14 @@ curl -s -X POST localhost:{{PORT}}/platform/modules -H 'Content-Type: applicatio
 
 <!-- [auto-provision ONLY] Drop this section when protean.worker.db.auto-provision is not on.
      GENERATOR: fill `<seed scopes>` with protean.worker.db.scopes, and write the vendor's words — MySQL: one
-     DATABASE + account per scope; PostgreSQL: one SCHEMA + role per scope, inside database `{{DB}}`. Keep the
-     TLS bullet for MySQL only. In "Names a scope must never take" list `provision_admin.forbidden_scope_names`
+     DATABASE + account per scope; PostgreSQL: one SCHEMA + role per scope, inside the admin URL's database
+     (docker: `{{DB}}`; an existing server: the database typed in step 7 — not a store DataSource's `{{DB}}`).
+     For PostgreSQL also write "a scope's schema" where the text says "a scope's database", and replace the "Keep
+     this database server for protean alone" bullet with the gist of `provision_admin.postgresql.warning`: a role
+     that exists for provisioning only, never an application or owner role; on PostgreSQL 15 or older a dedicated
+     cluster. Keep the vendor's TLS bullet and delete the other: the first for MySQL, the second for PostgreSQL —
+     there drop its last sentence on an existing server, and its `pg_hba.conf` sentence for the docker database.
+     In "Names a scope must never take" list `provision_admin.forbidden_scope_names`
      (`all` + the vendor's) with the values filled in; for an EXISTING server add "and every database, schema,
      account and role already on that server" and drop the `{{DB}}` item (it names the compose database).
      Replace "docker" wording when the server is an existing one. -->
@@ -212,6 +237,12 @@ of database provisioning **and** of worker packing. (These are DB tenants — un
 - **TLS.** protean builds each scope's JDBC URL from the admin URL's host and port **without parameters**, so the
   workers connect with Connector/J defaults. The stock `mysql:8.4` image generates its own certificate, so the
   docker database works as is; a MySQL server without TLS cannot serve auto-provision.
+- **TLS.** protean builds each scope's JDBC URL from the admin URL's host, port and database **without its
+  parameters** (only `?currentSchema=<scope>`), so an `sslmode=require` in `admin-url` does not reach the workers:
+  they connect with the driver's default `prefer` — TLS when the server offers it, **plaintext without a warning**
+  when it does not. To make TLS mandatory for them as well, have the server refuse plaintext: a first line
+  `hostnossl all all all reject` in `pg_hba.conf`. The docker database runs without TLS and is published on this
+  machine's loopback only.
 - **Packing** — same-scope modules share one provisioned database and pack into a shared worker, up to
   `protean.worker.modules-per-worker` (default 128). Set it to `1` for strict one-module-per-worker isolation.
 - **The JDBC driver** is declared in `build.gradle` on purpose: protean marks its drivers `optional`, so without
@@ -627,6 +658,7 @@ prototype/{{NAME}}/
 ├── setup.sh              # preflight checks, then database (if any) + server
 ├── docker-compose.yml    # (docker database) the local database
 ├── init/                 # (docker database) SQL run on the first boot of a fresh volume
+├── db/provision-admin.sql # (auto-provision on an existing server) the admin account — a DBA runs it once
 ├── gradlew / gradlew.bat # Gradle wrapper
 └── src/
     ├── main/java/{{PKG_PATH}}/Application.java   # plain @SpringBootApplication (no Protean code)

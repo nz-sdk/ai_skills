@@ -12,12 +12,13 @@
                                 row reads Default `none`, Required **Yes**: docker-compose.yml guards it with :?.
        [OPTIONAL auto-provision] — keep the two WORKER_DB_ADMIN_* rows, the "Scope provisioning" section and its
                                 troubleshooting rows only when protean.worker.db.auto-provision is on.
-       [existing provisioning server] — on an existing server the WORKER_DB_ADMIN_URL row's default reads "that
-                                server's URL (`application.yml`; `.env.example` repeats it)" and the WORKER_DB_ADMIN_PASSWORD row's default
-                                reads `none` (no fallback on the host path either); in "Scope
-                                provisioning" the first bullet says the same instead of `localhost`, and the
+       [existing provisioning server] — on an existing server the WORKER_DB_ADMIN_PASSWORD row's default reads
+                                `none` (no fallback on the host path either), and in "Scope provisioning" the
                                 "With the docker provisioning database" bullet and the `network … external`
-                                troubleshooting row go.
+                                troubleshooting row go. [custom dialect] With a custom dialect the
+                                WORKER_DB_ADMIN_URL row's default reads "the typed URL (`application.yml`;
+                                `.env.example` repeats it)" and the first "Scope provisioning" bullet says the
+                                same instead of `localhost`.
        With only the jdbc module-store on the database, the "No local database" note says "protean creates its
                                 module-store tables at startup" in place of "the schema is applied by a human
                                 (no tool runs DDL)".

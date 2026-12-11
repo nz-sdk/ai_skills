@@ -1,0 +1,42 @@
+-- GENERATOR: write this file as `db/provision-admin.sql` only for worker.db.auto-provision on an EXISTING
+--   mysql / postgresql server (SKILL.md step 7; not a custom dialect, which has no statements). Replace
+--   <<statements>> with `provision_admin.<vendor>.statements` from db-vendors.yaml VERBATIM — for MySQL on a
+--   shared instance `shared_instance.statements` instead — with <admin-username> and (PostgreSQL) <database>
+--   filled in, in the statements and the warning alike. Replace <<warning>> with that entry's `warning` as `-- `
+--   lines; for a shared instance add ALL of `limits` under it, and keep the "Placeholders other than" sentence
+--   below only then. Leave <admin-password> as it is: the password is never typed into the skill, and this
+--   file is committed. In step 2 keep the client line of the vendor (PostgreSQL: <database> filled in) and delete
+--   the other; below, keep the vendor's guard, drop the `[vendor] ` tag from its comment line, and delete the other
+--   guard with its comment line. Delete this note.
+--
+-- Creates the provisioning ADMIN account that application.yml names under protean.worker.db (admin-username; the
+-- password comes from WORKER_DB_ADMIN_PASSWORD). Auto-provision creates each scope's database or schema and its
+-- account through this account, at the first deploy into it.
+--
+-- Run it ONCE, as a DBA, before the first deploy:
+--   1. Copy it OUTSIDE the repository and, in the copy only, replace <admin-password> with the value you will
+--      give WORKER_DB_ADMIN_PASSWORD. Never commit an edited copy — it holds a live credential.
+--   2. Run the copy, then delete it:
+--        mysql -h <server> -P <port> -u <dba> -p < /path/to/provision-admin.sql
+--        psql -v ON_ERROR_STOP=1 -h <server> -p <port> -U <dba> -d <database> -f /path/to/provision-admin.sql
+--   3. Export WORKER_DB_ADMIN_URL and WORKER_DB_ADMIN_PASSWORD (README "Run the server").
+-- Placeholders other than <admin-password> (shared instance: <existing-schema>, <existing-account>, <host>) name
+-- things on your server: repeat those statements once per item, as their comments say.
+--
+-- The privileges are the measured minimum: do not widen them to ALL, and on PostgreSQL do not drop the GRANT
+-- CREATE ON DATABASE line — without it the first scope fails with "permission denied for database".
+--
+-- <<warning>>
+
+-- Guard: stops here, before anything is created, while <admin-password> is still the placeholder — run as is, the
+-- file would give this account a password everyone can read in the repository.
+-- [mysql] (Measured: the mysql client stops at the first error.)
+SET SESSION sql_mode = IF('<admin-password>' = CONCAT('<admin', '-password>'), 'REPLACE_THE_ADMIN_PASSWORD_PLACEHOLDER_FIRST', @@SESSION.sql_mode);
+-- [postgresql] (Measured: psql stops on it only with ON_ERROR_STOP=1, as in step 2.)
+DO $$ BEGIN
+  IF '<admin-password>' = '<admin' || '-password>' THEN
+    RAISE EXCEPTION 'replace the admin-password placeholder in a copy of this file first (see its header)';
+  END IF;
+END $$;
+
+<<statements>>

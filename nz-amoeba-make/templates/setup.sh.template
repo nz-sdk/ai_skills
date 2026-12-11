@@ -32,6 +32,7 @@ HAS_DB_DOCKER="{{HAS_DB_DOCKER}}"   # true | false — sample manages a DB via d
 DB_COMPOSE_FILE="{{DB_COMPOSE_FILE}}"
 DB_PORT_DEFAULT="{{DB_PORT_DEFAULT}}" # the vendor's port (db-vendors.yaml default_port); empty when no server DB
 HAS_DB_EXTERNAL="{{HAS_DB_EXTERNAL}}" # true | false — the app's DataSource is an ALREADY-RUNNING server (existing/other)
+PROVISION_DB_EXTERNAL="{{PROVISION_DB_EXTERNAL}}" # true | false — auto-provision on an ALREADY-RUNNING mysql / postgresql server
 DB_NAME="{{DB}}"                    # the database in application.yml's JDBC URL; for a provisioning-only docker DB just the compose database (only the external-DB check reads this)
 ISOLATION="{{ISOLATION}}"          # in-process | worker | container
 WORKER_RUNTIME="{{WORKER_RUNTIME}}"          # embed | sidecar — protean.worker.runtime (embed for in-process)
@@ -140,6 +141,21 @@ if [ "${HAS_DB_EXTERNAL}" = "true" ]; then
   # with:  echo "  protean creates its module-store tables in '${DB_NAME}' at startup — nothing to apply by hand."
   # ★ NO TOOL RUNS DDL. Say it here, because the deploy-time failure is far from this point.
   echo "  Reminder: apply the schema to '${DB_NAME}' before the first module deploy (no tool runs DDL)."
+fi
+
+# The provisioning ADMIN connection on an already-running server (auto-provision, SKILL.md step 7 `existing`).
+# Like DB_HOST, application.yml's admin-url fallback says `localhost` because it has to be safe to publish — the
+# server's host and port live in no committed file. Nothing checks it at startup: protean opens the admin
+# connection at the first deploy into a scope, and again at every restart to bring the deployed modules back.
+# The password is checked with the other secrets below (SECRET_ENVS).
+if [ "${PROVISION_DB_EXTERNAL}" = "true" ]; then
+  if [ -z "${WORKER_DB_ADMIN_URL:-}" ]; then
+    warn "WORKER_DB_ADMIN_URL is unset, so the application.yml fallback (a localhost URL) applies. That is correct
+  only if the provisioning server runs on this machine. Set it:  export WORKER_DB_ADMIN_URL=<admin JDBC URL>"
+  else
+    echo "  WORKER_DB_ADMIN_URL: set"
+  fi
+  echo "  Reminder: a DBA runs db/provision-admin.sql once before the first deploy (it creates the admin account)."
 fi
 
 # Sidecar worker runtime — an EXTERNAL worker artifact replaces the embed runtime's bootJar explode. Protean

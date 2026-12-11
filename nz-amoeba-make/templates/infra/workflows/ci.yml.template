@@ -194,6 +194,9 @@ jobs:
                 --health-interval=10s --health-timeout=5s --health-retries=12 \
                 mysql:8.4 --default-time-zone=+00:00
               ;;
+            # TLS on, with the certificate pair the image ships: a project generated for an existing server
+            # connects with sslmode=require (db-vendors.yaml `url_existing`), which a server without TLS refuses
+            # ("The server does not support SSL."). The other URLs use the driver's `prefer` and take TLS too.
             postgresql)
               docker run -d --name "$DB_CT" --network "$NET" --network-alias "$DB_ALIAS" \
                 -e POSTGRES_DB="$DB_NAME" \
@@ -201,7 +204,10 @@ jobs:
                 -e POSTGRES_PASSWORD="$DB_PW" \
                 --health-cmd="pg_isready -h 127.0.0.1 -U $DB_USER -d $DB_NAME" \
                 --health-interval=10s --health-timeout=5s --health-retries=12 \
-                postgres:16
+                postgres:16 \
+                -c ssl=on \
+                -c ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem \
+                -c ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key
               ;;
             *)
               echo "no database container for DB_VENDOR=$DB_VENDOR"

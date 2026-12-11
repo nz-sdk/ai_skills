@@ -632,8 +632,10 @@ groups:
         desc: Admin JDBC URL used to create/drop scopes.
         # Set by the provisioning-DB sub-flow from `provision_admin.<vendor>.admin_url` (db-vendors.yaml). protean
         # rebuilds every scope URL from this one's host and port WITHOUT its parameters.
-        # Written as "${WORKER_DB_ADMIN_URL:<that url>}": the host-run path uses the fallback, a containerised
-        # app sets the variable (inside a container `localhost` is the container itself).
+        # Written as "${WORKER_DB_ADMIN_URL:<that url>}" with a `localhost` fallback for docker and an existing
+        # server alike (the latter keeps its host and port out of the repository — SKILL.md step 7); a custom
+        # dialect's typed URL is written whole. A containerised app always sets the variable (inside a container
+        # `localhost` is the container itself), and so does the host-run path on an existing server.
       - key: protean.worker.db.admin-username
         type: string
         default: ""

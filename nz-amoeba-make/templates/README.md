@@ -41,6 +41,9 @@ fills from the option/vendor specs.
     module-store gets no items init (Protean creates its own store tables).
   - `init.provision-admin.{mysql,postgres}.sql.template` → `init/00-provision-admin.sql`, only when
     `worker.db.auto-provision=true` on a docker-managed DB (creates the admin account that provisions scopes).
+  - `provision-admin.existing.sql.template` → `db/provision-admin.sql`, only when `worker.db.auto-provision=true`
+    on an existing mysql / postgresql server: the vendor's admin statements from `db-vendors.yaml`, which a DBA
+    runs once (the admin password stays a placeholder).
   - `schema.h2.sql.template` → `src/main/resources/schema.sql` for embedded H2 (no server/docker).
   - (existing-server / "other" vendor → datasource only, no compose.)
 - `support/*.java.template` — the common-support package, **always generated** into

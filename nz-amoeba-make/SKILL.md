@@ -120,10 +120,13 @@ Drive from `reference/db-vendors.yaml`:
 2. **Connection**:
    - server-backed (mysql/postgresql): **existing** (user *types* host/port/db/user → datasource only,
      no compose) or **docker** (generate `docker-compose.yml` + `init/01-schema.sql` from the vendor templates).
-     For **mysql + existing**, also ask whether the server accepts TLS (default yes) and take the URL from
-     `url_existing` or `url_existing_no_tls` accordingly — the docker URL turns TLS off and must not be pointed
-     at a remote server. Say what `sslMode=REQUIRED` does not do: it encrypts but does not verify the server's
-     certificate, so with a CA available the operator should move to `VERIFY_CA` / `VERIFY_IDENTITY`.
+     For **mysql or postgresql + existing**, also ask whether the server accepts TLS (default yes) and take the
+     URL from `url_existing` or `url_existing_no_tls` accordingly — the docker URL must not be pointed at a remote
+     server: MySQL's turns TLS off, and PostgreSQL's leaves it to the driver's `prefer`, which falls back to
+     plaintext without a word (measured). Say what the TLS parameter does not do: `sslMode=REQUIRED` /
+     `sslmode=require` encrypts but does not verify the server's certificate, so with a CA available the operator
+     should move to `VERIFY_CA` / `VERIFY_IDENTITY` (MySQL) or `verify-full` plus `sslrootcert` (PostgreSQL). With
+     `url_existing_no_tls` the README says the connection is unencrypted (PostgreSQL: unless the server offers TLS).
    - `h2` (embedded): ask `mem` or `file` — no server, no docker; write `src/main/resources/schema.sql`.
    - other: user *types* driver Maven coordinate, driver-class-name, JDBC URL, user — datasource + driver
      dep only, no compose.
@@ -372,11 +375,21 @@ Drive it from `provision_admin` in `reference/db-vendors.yaml`:
      quote, backslash, `$`, `:` or brace breaks one of them silently. The database itself takes the same
      `{{DB}}` / `{{PW}}` defaults a docker DataSource would (`db-vendors.yaml` header); they are not asked.
    - existing: the user types host, port, (PostgreSQL) the database the scope schemas will live in, and the admin
-     username; build `admin-url` from the vendor's `admin_url`. For **mysql** also ask whether anything else
-     lives on that instance (default: no, it is dedicated to provisioning) — the answer picks which statements
-     step 9 prints. Say now that the server has to accept TLS: protean builds each scope's URL without
-     parameters, so a MySQL server without TLS cannot serve auto-provision (the `admin_url` comment has the
-     measurement). There is no no-TLS variant to offer.
+     username. **Host and port go into no committed file, as in step 4:** `admin-url`'s fallback is the vendor's
+     URL with `localhost` and its `default_port` (PostgreSQL: the typed database) — publish-safe like
+     `${DB_HOST:localhost}` — and the typed host and port come back in step 10 as
+     `export WORKER_DB_ADMIN_URL=<…>` (at infra ≥ `container`: the value to put in `.env`). The database name and
+     the admin username are written: step 8 checks the seed scopes against the username, and the README lists it
+     among the names a scope must never take. (A custom dialect's typed URL is written whole, like an `other`
+     DataSource's.) For **mysql** also ask whether anything else lives on that instance (default: no, it is
+     dedicated to provisioning) — the answer picks which statements step 9 writes to `db/provision-admin.sql`.
+     Say now that the server has to accept TLS: protean builds each scope's URL without parameters, so a MySQL
+     server without TLS cannot serve auto-provision (the `admin_url` comment has the measurement). There is no
+     no-TLS variant to offer. For **postgresql** ask whether the server accepts TLS (default yes): yes →
+     `admin_url_existing` (`?sslmode=require`), no → `admin_url`. Either way say what `sslmode=require` does not
+     reach: the scope URLs drop it, so the workers connect with `prefer` and fall back to plaintext on a server
+     without TLS (measured) — making TLS mandatory for them is the server's job (`hostnossl … reject`, the
+     `admin_url_existing` comment).
 3. `protean.worker.db.admin-password` stays under the `secret: true` rule above — never typed. Do not ask
    "whether to set it" either: auto-provision requires it, so it is set.
 
@@ -478,10 +491,10 @@ Check, and fix or stop on each:
     existing server — protean rewrites only `localhost`.
   - **deployment infra ≥ `container`** — the containerised app needs the admin connection handed in: keep the
     `[OPTIONAL auto-provision]` blocks (step 9), which make `WORKER_DB_ADMIN_URL` and
-    `WORKER_DB_ADMIN_PASSWORD` required in `.env`. Say why: for the docker provisioning DB `application.yml`'s
-    fallback URL is a `localhost` one, and inside a container that is the container itself; for an existing
-    server the fallback is that server's URL, but compose cannot pass a variable only when it is set, and an
-    empty one would override it — so `.env.example` carries the same URL (`[existing provisioning server]`). With a docker provisioning DB the app also joins
+    `WORKER_DB_ADMIN_PASSWORD` required in `.env`. Say why: `application.yml`'s fallback URL is a `localhost`
+    one — for the docker provisioning DB because that is where it listens, for an existing server on purpose
+    (step 7: its host and port are in no committed file) — and inside a container that is the container
+    itself. With a docker provisioning DB the app also joins
     that database's compose network (`[OPTIONAL provision-db network]`). Measured with `worker` isolation:
     modules deployed, and came back after a restart.
   - **an open control plane** — auto-provision with MCP OAuth = no: **warn**, beyond the generic open-surface
@@ -580,7 +593,9 @@ substituting: `{{COORD}}` = `org.htcom:protean`, `{{VERSION}}` = `0.0.2`. Templa
 the templates branch on and an unset one silently reads as "false": `{{NAME_KEBAB}}`, `{{IS_SNAPSHOT}}`,
 `{{HAS_DB_DOCKER}}`, `{{HAS_DB_EXTERNAL}}` (data access, or a DataSource that only backs the jdbc module-store,
 whose connection mode is `existing` or `other` — never the provisioning DB of step 7, see `{{DB_VENDOR}}` below; this is
-what arms `setup.sh`'s external-DB preflight, `deploy.yml`'s `DB_EXTERNAL` and the `[existing server]` notes), `{{ISOLATION}}`, `{{WORKER_RUNTIME}}`, `{{SIDECAR_*}}`,
+what arms `setup.sh`'s external-DB preflight, `deploy.yml`'s `DB_EXTERNAL` and the `[existing server]` notes),
+`{{PROVISION_DB_EXTERNAL}}` (the provisioning DB of step 7 on an existing server with a mysql / postgresql
+dialect — not a custom one, whose typed URL is the fallback), `{{ISOLATION}}`, `{{WORKER_RUNTIME}}`, `{{SIDECAR_*}}`,
 `{{OAUTH}}`, `{{REPO_URL}}`, and three that keep the generated infra in step with the selection:
 - `{{DB_VENDOR}}` — `mysql` | `postgresql` | `h2` | `other` | `none`: the vendor of the app's
   `spring.datasource` — step 4's, or the store-DB sub-flow's when only the jdbc module-store has one; `none` =
@@ -722,7 +737,8 @@ Engine:
   that only backs the **jdbc module-store** does NOT (Protean creates its own store tables) — omit the items init.
   H2 data-access: `schema.sql`. existing/other: none.
   The **provisioning DB** (step 7, docker) uses the same vendor compose template and the same file-name rule
-  below, and its `init/` holds `00-provision-admin.sql` only.
+  below, and its `init/` holds `00-provision-admin.sql` only. An existing provisioning server gets no compose and
+  no `init/`, but `db/provision-admin.sql` (the provisioning-admin bullet below).
   ⚠ **That file NAME is only for step 6 `none`.** At `container` or above, `docker-compose.yml` is the APP's
   file, so write the same `templates/db/*` compose (and its `init/`) as **`docker-compose.db.yml`** — it is what
   `setup.sh` starts for the host-run path (`{{DB_COMPOSE_FILE}}`). The overlay cannot play that part: it patches
@@ -774,9 +790,11 @@ Engine:
     `[existing server]` — with `{{HAS_DB_EXTERNAL}}` true `DB_PORT` loses its fallback, like `DB_HOST`: empty in
     `.env.example`, `:?` in compose, `none` / required in `docs/docker.md` and a row in `docs/secrets.md`
     (`deploy.yml` reads `DB_EXTERNAL` at run time instead).
-    `[existing provisioning server]` — with auto-provision on an existing server the admin URL's fallback in
-    `application.yml` is that server's URL, not a `localhost` one, and there is no `docker-compose.db.yml`: fill
-    `.env.example`'s `WORKER_DB_ADMIN_URL` with the same URL and reword the sentences each note names.
+    `[existing provisioning server]` — with auto-provision on an existing server there is no
+    `docker-compose.db.yml` and no admin-password fallback, while the admin URL's fallback is still a `localhost`
+    one (step 7): `.env.example` leaves both `WORKER_DB_ADMIN_*` lines empty, and each note says what else goes.
+    `[custom dialect]` — a custom dialect's fallback is the typed URL instead: `.env.example` carries that URL,
+    and the notes say what to reword.
   - **`docs/*.md` are written for the top of their range — prune them to the level.** `docs/docker.md` and
     `docs/secrets.md` (from `container`) and `docs/ci-cd.md` (from `container + CI`) each open with a
     `GENERATOR` comment listing what to delete without MCP OAuth, without a `spring.datasource`, and below
@@ -850,8 +868,10 @@ Engine:
     `docs/secrets.md`, including `DEPLOY_RUNNER_NAME`.
 - **provisioning admin (D5)** — when `worker.db.auto-provision=true`, write what the step 7 sub-flow decided:
   `protean.worker.db.dialect`, `admin-username`, **`admin-url` as `"${WORKER_DB_ADMIN_URL:<the url>}"`** (quoted —
-  the URL carries `:` and `?`; the fallback serves the host-run path, and a containerised app sets the variable
-  because its `localhost` is the container itself), and the password as a placeholder —
+  the URL carries `:` and `?`; `<the url>` is step 7's `localhost` one for docker and an existing server alike —
+  for the latter so that its host and port stay out of the repository — and the typed one for a custom dialect;
+  the fallback serves the docker host-run path, and every other run sets the variable), and the password as a
+  placeholder —
   `${WORKER_DB_ADMIN_PASSWORD:{{ADMIN_PW}}}` on the docker path (a generated throwaway that must match the init
   SQL), `${WORKER_DB_ADMIN_PASSWORD}` with no fallback for an existing server (its env name then goes into
   `{{SECRET_ENVS}}`). The docker fallback is the one deliberate exception to step 7's `secret: true` rule: the
@@ -861,10 +881,16 @@ Engine:
   file. The privileges it grants are the measured minimum (MySQL: the database-level privileges + CREATE USER;
   PostgreSQL: CREATEROLE + CREATE on the database) — do not widen them to `ALL`, and do not drop the PostgreSQL
   `GRANT CREATE ON DATABASE` line: without it the first scope fails with "permission denied for database".
-  existing ⇒ generate nothing. Print `provision_admin.<vendor>.statements` **verbatim** with its `warning`; for
-  MySQL when the user said the instance is shared, print `shared_instance.statements` with **all** of `limits`
-  instead. Do not compose a GRANT yourself and do not shorten the limits — they are what was measured, including
-  the parts that do not hold. Never leave admin creds that don't exist on the target DB.
+  existing ⇒ write `db/provision-admin.sql` from `templates/db/provision-admin.existing.sql.template`: the
+  vendor's `provision_admin.<vendor>.statements` **verbatim** with its `warning` as comments; for MySQL when the
+  user said the instance is shared, `shared_instance.statements` with **all** of `limits` instead. Fill
+  `<admin-username>` and (PostgreSQL) `<database>`, and leave `<admin-password>`: the password is never typed
+  into the skill, and the file is committed. Keep the template's guard for the vendor — it stops the script while
+  the placeholder is still there, so the file run as is cannot create an account with a password the repository
+  shows. Do not compose a GRANT yourself and do not shorten the limits —
+  they are what was measured, including the parts that do not hold. Step 10 points at the file and prints the
+  warning (shared instance: the limits) in the session as well. A custom dialect gets no file (there are no
+  statements for it). Never leave admin creds that don't exist on the target DB.
   If this project also writes a sidecar overlay (a docker DataSource of its own), that overlay has no `init/`
   mount: uncomment its `[OPTIONAL auto-provision]` single-file mount line, or the account is never created
   there.
@@ -916,10 +942,12 @@ Engine:
   `./gradlew run`. Fill `{{DB_COMPOSE_FILE}}` and `{{DB_PORT_DEFAULT}}` (above),
   `{{IS_SNAPSHOT}}` (version ends with `-SNAPSHOT`) and `{{HAS_DB_DOCKER}}` (data access, a jdbc-store DataSource
   OR the provisioning DB of step 7 selected AND connection = docker), **`{{HAS_DB_EXTERNAL}}`** (data access or a jdbc-store DataSource with connection = `existing`/`other` —
-  NOT the provisioning DB, whose admin URL carries its own host and port and whose password is a `{{SECRET_ENVS}}`
+  NOT the provisioning DB, which `{{PROVISION_DB_EXTERNAL}}` covers and whose password is a `{{SECRET_ENVS}}`
   name; true there would demand a `DB_PASSWORD` nothing reads. It arms the external-DB preflight: `DB_PASSWORD` present, `DB_HOST` not silently falling back to `localhost`,
   `DB_PORT` not silently falling back to the vendor's port, a TCP probe, and the reminder that no tool runs DDL. That block is what
   `docker-compose.app.yml.template` means when it says "setup.sh's check", so the two must not drift),
+  **`{{PROVISION_DB_EXTERNAL}}`** (above: it arms the warning about an unset `WORKER_DB_ADMIN_URL`, whose
+  fallback is a `localhost` URL, and the reminder that a DBA runs `db/provision-admin.sql` once),
   `{{ISOLATION}}` (the isolation mode — the script checks Docker when it is
   `container`), `{{DB}}` (with no database at all it keeps its default, the sample name — `DB_NAME` is then read
   by nothing), and the sidecar trio `{{WORKER_RUNTIME}}` (`embed`|`sidecar`, `embed` when isolation is
@@ -1016,6 +1044,11 @@ every command byte-for-byte** — a translated or "tidied" command is one the us
   in step 4 or 7, and `export DB_PASSWORD=<…>` with the value left to the user. (`{{SECRET_ENVS}}` non-empty)
   one `export <NAME>=<…>` per name — unset, Spring passes the literal `${…}` on as the secret, and `./setup.sh`
   stops on it. The README's "Run the server" says the same.
+- (auto-provision on an existing server) point at `db/provision-admin.sql` — a DBA runs it once before the first
+  deploy (its header says how; the admin password goes into a copy outside the repository) — and print the
+  vendor's `warning` (MySQL shared instance: all of `limits`); then `export WORKER_DB_ADMIN_URL=<the admin URL
+  with the host and port typed in step 7>` (not for a custom dialect, whose typed URL is the fallback) and
+  `export WORKER_DB_ADMIN_PASSWORD=<…>`. At infra ≥ `container` these are the `.env` values.
 - `./gradlew test` again after any change — the suite step 10 just ran (and its result, in one line).
 - `git update-index --chmod=+x gradlew setup.sh` before the first commit, at every level — a mode bit
   `.gitattributes` cannot fix (step 9).

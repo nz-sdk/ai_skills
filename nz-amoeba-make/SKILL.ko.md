@@ -124,10 +124,13 @@
 2. **연결 방식**:
    - 서버 기반(mysql/postgresql): **existing**(사용자가 host/port/db/user 를 *입력* → datasource 만,
      compose 없음) 또는 **docker**(벤더 템플릿에서 `docker-compose.yml` + `init/01-schema.sql` 생성).
-     **mysql + existing** 이면 서버가 TLS 를 받는지도 묻고(기본 예) 그에 따라 `url_existing` 또는
-     `url_existing_no_tls` 의 URL 을 쓴다 — docker 용 URL 은 TLS 를 끄므로 원격 서버에 쓰면 안 된다.
-     `sslMode=REQUIRED` 가 하지 않는 일도 말한다: 암호화는 하지만 서버 인증서를 검증하지 않는다. CA 가 있으면
-     운영자가 `VERIFY_CA` / `VERIFY_IDENTITY` 로 올려야 한다.
+     **mysql 또는 postgresql + existing** 이면 서버가 TLS 를 받는지도 묻고(기본 예) 그에 따라 `url_existing` 또는
+     `url_existing_no_tls` 의 URL 을 쓴다 — docker 용 URL 은 원격 서버에 쓰면 안 된다: MySQL 의 것은 TLS 를 끄고,
+     PostgreSQL 의 것은 드라이버 기본값 `prefer` 에 맡기는데 이것은 아무 말 없이 평문으로 내려간다(실측). TLS
+     파라미터가 하지 않는 일도 말한다: `sslMode=REQUIRED` / `sslmode=require` 는 암호화는 하지만 서버 인증서를
+     검증하지 않는다. CA 가 있으면 운영자가 `VERIFY_CA` / `VERIFY_IDENTITY`(MySQL) 또는 `verify-full` 과
+     `sslrootcert`(PostgreSQL)로 올려야 한다. `url_existing_no_tls` 면 README 가 연결이 암호화되지 않는다고
+     말한다(PostgreSQL: 서버가 TLS 를 내주지 않는 한).
    - `h2`(임베디드): `mem` 또는 `file` 을 묻는다 — 서버도 docker 도 없음. `src/main/resources/schema.sql` 을 쓴다.
    - other: 사용자가 드라이버 Maven 좌표, driver-class-name, JDBC URL, user 를 *입력* → datasource +
      드라이버 의존성만, compose 없음.
@@ -376,10 +379,19 @@ worker/container 가 필요하다) scope 를 어느 DB 에 만드는지 묻는 �
      하나가 조용히 깨진다. 데이터베이스 자체는 docker DataSource 와 같은 `{{DB}}` / `{{PW}}` 기본값을
      쓴다(`db-vendors.yaml` 머리말). 이 값은 묻지 않는다.
    - existing: 사용자가 host, port, (PostgreSQL) scope 스키마가 들어갈 database, admin username 을 입력한다.
-     벤더의 `admin_url` 로 `admin-url` 을 만든다. **mysql** 이면 그 인스턴스에 다른 것이 함께 있는지도 묻는다
-     (기본: 아니오, 프로비저닝 전용) — 답에 따라 step 9 가 출력하는 문장이 갈린다. 서버가 TLS 를 받아야 한다는
-     것도 이때 말한다: protean 은 scope 의 URL 을 파라미터 없이 만들기 때문에 TLS 없는 MySQL 서버는
-     auto-provision 을 쓸 수 없다(실측은 `admin_url` 주석). TLS 없는 변형은 제시하지 않는다.
+     **host 와 port 는 4 단계처럼 커밋되는 파일에 넣지 않는다:** `admin-url` 의 fallback 은 벤더의 URL 에
+     `localhost` 와 `default_port`(PostgreSQL 은 입력한 database)를 넣은 것이고 — `${DB_HOST:localhost}` 처럼
+     공개해도 안전한 값 —, 입력한 host 와 port 는 10 단계에서 `export WORKER_DB_ADMIN_URL=<…>` 로 되돌려
+     준다(인프라 ≥ `container` 면 `.env` 에 넣을 값). database 이름과 admin username 은 쓴다: 8 단계가 seed
+     scope 를 그 username 과 대조하고, README 가 scope 로 쓰면 안 되는 이름에 그것을 넣는다. (custom dialect 의
+     입력 URL 은 `other` DataSource 의 것처럼 통째로 쓴다.) **mysql** 이면 그 인스턴스에 다른 것이 함께 있는지도
+     묻는다(기본: 아니오, 프로비저닝 전용) — 답에 따라 step 9 가 `db/provision-admin.sql` 에 쓰는 문장이
+     갈린다. 서버가 TLS 를 받아야 한다는 것도 이때 말한다: protean 은 scope 의 URL 을 파라미터 없이 만들기
+     때문에 TLS 없는 MySQL 서버는 auto-provision 을 쓸 수 없다(실측은 `admin_url` 주석). TLS 없는 변형은
+     제시하지 않는다. **postgresql** 이면 서버가 TLS 를 받는지 묻는다(기본 예): 예 → `admin_url_existing`
+     (`?sslmode=require`), 아니오 → `admin_url`. 어느 쪽이든 `sslmode=require` 가 닿지 않는 곳을 말한다: scope
+     URL 은 그것을 버리므로 worker 는 `prefer` 로 붙고, TLS 없는 서버에서는 평문으로 내려간다(실측) — worker 의
+     TLS 를 강제하는 것은 서버 몫이다(`hostnossl … reject`, `admin_url_existing` 주석).
 3. `protean.worker.db.admin-password` 는 위의 `secret: true` 규칙 그대로다 — 값을 입력받지 않는다. "설정할지"
    도 묻지 않는다: auto-provision 이 요구하는 값이므로 설정한다.
 
@@ -475,10 +487,9 @@ inert 이므로 하나도 묻지 않는다. `scopes` 를 비워 답하면 `[defa
     않는다 — protean 은 `localhost` 만 바꿔 쓴다.
   - **배포 인프라 ≥ `container`** — 컨테이너로 띄운 앱에는 admin 연결을 넘겨 줘야 한다:
     `[OPTIONAL auto-provision]` 블록을 남긴다(step 9). 그러면 `.env` 에서 `WORKER_DB_ADMIN_URL` 과
-    `WORKER_DB_ADMIN_PASSWORD` 가 필수가 된다. 이유를 말한다: docker 프로비저닝 DB 면 `application.yml` 의
-    fallback URL 은 `localhost` 인데 컨테이너 안에서 그것은 컨테이너 자신이다. 기존 서버면 fallback 이 그 서버의
-    URL 이지만, compose 는 값이 있을 때만 변수를 넘길 수 없고 빈 값은 그 fallback 을 덮어쓴다 — 그래서
-    `.env.example` 이 같은 URL 을 담는다(`[existing provisioning server]`). docker 프로비저닝 DB 라면 앱이 그 데이터베이스의 compose
+    `WORKER_DB_ADMIN_PASSWORD` 가 필수가 된다. 이유를 말한다: `application.yml` 의 fallback URL 은 `localhost`
+    다 — docker 프로비저닝 DB 는 거기서 듣기 때문이고, 기존 서버는 일부러다(7 단계: 그 host 와 port 는 커밋되는
+    파일에 없다) — 그리고 컨테이너 안에서 그것은 컨테이너 자신이다. docker 프로비저닝 DB 라면 앱이 그 데이터베이스의 compose
     네트워크에도 붙는다(`[OPTIONAL provision-db network]`). `worker` 격리로 실측했다: 모듈이 배포됐고 재기동
     뒤에도 돌아왔다.
   - **열린 제어면** — auto-provision 인데 MCP OAuth = 아니오: 일반적인 열린 표면 경고에 더해 **경고**한다.
@@ -576,7 +587,9 @@ inert 이므로 하나도 묻지 않는다. `scopes` 를 비워 답하면 `[defa
 조용히 "false" 로 읽힌다: `{{NAME_KEBAB}}`, `{{IS_SNAPSHOT}}`, `{{HAS_DB_DOCKER}}`,
 `{{HAS_DB_EXTERNAL}}`(연결 방식이 `existing`/`other` 인 데이터 접근, 또는 jdbc module-store 만 받치는 DataSource —
 step 7 의 프로비저닝 DB 는 아니다(아래 `{{DB_VENDOR}}`). `setup.sh` 의 외부 DB 프리플라이트,
-`deploy.yml` 의 `DB_EXTERNAL`, `[existing server]` 메모를 켜는 값), `{{ISOLATION}}`, `{{WORKER_RUNTIME}}`, `{{SIDECAR_*}}`, `{{OAUTH}}`, `{{REPO_URL}}`, 그리고 생성되는
+`deploy.yml` 의 `DB_EXTERNAL`, `[existing server]` 메모를 켜는 값), `{{PROVISION_DB_EXTERNAL}}`(step 7 의 프로비저닝
+DB 가 mysql / postgresql dialect 의 기존 서버인 경우 — custom 은 아니다, 그 fallback 은 입력한 URL 이다),
+`{{ISOLATION}}`, `{{WORKER_RUNTIME}}`, `{{SIDECAR_*}}`, `{{OAUTH}}`, `{{REPO_URL}}`, 그리고 생성되는
 infra 가 선택을 따르게 하는 셋:
 - `{{DB_VENDOR}}` — `mysql` | `postgresql` | `h2` | `other` | `none`: 앱의 `spring.datasource` 의 vendor 다 —
   step 4 의 것이거나, jdbc module-store 만 DataSource 를 가질 때는 store DB 서브플로우의 것. `none` =
@@ -720,7 +733,8 @@ infra 가 선택을 따르게 하는 셋:
   **jdbc module-store** 만 받치는 DataSource 는 받지 않는다(Protean 이 자체 store 테이블을 만든다) — items init 을
   생략한다. H2 데이터 접근: `schema.sql`. existing/other: 없음.
   **프로비저닝 DB**(step 7, docker)는 같은 벤더 compose 템플릿과 아래의 같은 파일 이름 규칙을 쓰고, 그 `init/` 에는
-  `00-provision-admin.sql` 만 둔다.
+  `00-provision-admin.sql` 만 둔다. 기존 프로비저닝 서버는 compose 도 `init/` 도 없이 `db/provision-admin.sql`
+  을 받는다(아래 프로비저닝 admin 항목).
   ⚠ **그 파일 이름은 6 단계가 `none` 일 때만이다.** `container` 이상에서는 `docker-compose.yml` 이 앱의
   파일이므로, 같은 `templates/db/*` compose(와 그 `init/`)를 **`docker-compose.db.yml`** 로 쓴다 — `setup.sh` 가
   호스트 실행 경로에서 띄우는 파일이다(`{{DB_COMPOSE_FILE}}`). 오버레이는 그 역할을 할 수 없다: `app` 서비스를
@@ -772,9 +786,11 @@ infra 가 선택을 따르게 하는 셋:
     `[existing server]` — `{{HAS_DB_EXTERNAL}}` 가 true 면 `DB_PORT` 도 `DB_HOST` 처럼 fallback 이 없다:
     `.env.example` 에서 비우고, compose 에서 `:?`, `docs/docker.md` 에서 `none` / 필수, `docs/secrets.md` 에 행을
     더한다(`deploy.yml` 은 대신 실행 시점에 `DB_EXTERNAL` 을 읽는다).
-    `[existing provisioning server]` — auto-provision 이 기존 서버면 `application.yml` 의 admin URL fallback 은
-    `localhost` 가 아니라 그 서버의 URL 이고, `docker-compose.db.yml` 은 없다: `.env.example` 의
-    `WORKER_DB_ADMIN_URL` 을 같은 URL 로 채우고, 각 메모가 가리키는 문장을 고쳐 쓴다.
+    `[existing provisioning server]` — auto-provision 이 기존 서버면 `docker-compose.db.yml` 도 admin 비밀번호
+    fallback 도 없고, admin URL 의 fallback 은 그대로 `localhost` 다(7 단계): `.env.example` 은
+    `WORKER_DB_ADMIN_*` 두 줄을 모두 비워 두고, 그 밖에 뺄 것은 각 메모가 말한다.
+    `[custom dialect]` — custom dialect 는 fallback 이 입력한 URL 이다: `.env.example` 이 그 URL 을 담고, 고쳐 쓸
+    문장은 메모가 말한다.
   - **`docs/*.md` 는 자기 범위의 최상위 수준 기준으로 쓰여 있다 — 수준에 맞게 가지치기한다.** `docs/docker.md` 와
     `docs/secrets.md`(`container` 부터), `docs/ci-cd.md`(`container + CI` 부터)는 각각 MCP OAuth 가 없을 때,
     `spring.datasource` 가 없을 때, `full` 미만일 때(`[full ONLY]`: deploy 워크플로 · 러너 키트 · GitHub Actions
@@ -844,8 +860,10 @@ infra 가 선택을 따르게 하는 셋:
     (`DEPLOY_RUNNER_NAME` 포함).
 - **프로비저닝 admin (D5)** — `worker.db.auto-provision=true` 이면 step 7 서브플로우가 정한 것을 쓴다:
   `protean.worker.db.dialect`, `admin-username`, **`admin-url` 은 `"${WORKER_DB_ADMIN_URL:<그 url>}"` 로**(따옴표
-  필수 — URL 에 `:` 와 `?` 가 들어 있다. fallback 은 호스트 실행 경로용이고, 컨테이너로 띄운 앱은 `localhost` 가
-  컨테이너 자신이므로 이 변수를 설정한다), 그리고 비밀번호는 자리표시로 — docker 경로에서는
+  필수 — URL 에 `:` 와 `?` 가 들어 있다. `<그 url>` 은 docker 와 기존 서버 모두 7 단계의 `localhost` URL 이고 —
+  기존 서버는 그 host 와 port 를 저장소 밖에 두기 위해서다 —, custom dialect 는 입력한 URL 이다. fallback 은
+  docker 의 호스트 실행 경로용이고, 그 밖의 실행은 모두 이 변수를 설정한다), 그리고 비밀번호는 자리표시로 —
+  docker 경로에서는
   `${WORKER_DB_ADMIN_PASSWORD:{{ADMIN_PW}}}`(init SQL 과 일치해야 하는 생성된 일회용 값), 기존 서버에서는 fallback
   없는 `${WORKER_DB_ADMIN_PASSWORD}`(그 env 이름은 `{{SECRET_ENVS}}` 에 들어간다). docker 의 fallback 은 step 7 의
   `secret: true` 규칙에 대한 단 하나의 의도된 예외다: 값을 입력받지 않고 여기서 생성하며, init SQL 이 같은
@@ -854,10 +872,14 @@ infra 가 선택을 따르게 하는 셋:
   권한은 실측한 최소치다(MySQL: DB 수준 권한 + CREATE USER, PostgreSQL: CREATEROLE + 그 database 의 CREATE) —
   `ALL` 로 넓히지 말고, PostgreSQL 의 `GRANT CREATE ON DATABASE` 줄을 빼지도 말 것: 없으면 첫 scope 가
   "permission denied for database" 로 실패한다.
-  existing ⇒ 아무것도 생성하지 않는다. `provision_admin.<vendor>.statements` 를 그 `warning` 과 함께 **그대로**
-  출력한다. MySQL 이고 사용자가 인스턴스를 함께 쓴다고 답했으면 대신 `shared_instance.statements` 를 `limits`
-  **전부**와 함께 출력한다. GRANT 를 직접 지어내지 말고 limits 를 줄이지도 말 것 — 성립하지 않는 부분까지 포함해
-  실측한 내용이다. 대상 DB 에 존재하지 않는 admin 자격증명을 절대 남기지 말 것.
+  existing ⇒ `templates/db/provision-admin.existing.sql.template` 으로 `db/provision-admin.sql` 을 쓴다: 벤더의
+  `provision_admin.<vendor>.statements` 를 **그대로**, 그 `warning` 은 주석으로. MySQL 이고 사용자가 인스턴스를
+  함께 쓴다고 답했으면 대신 `shared_instance.statements` 와 `limits` **전부**. `<admin-username>` 과
+  (PostgreSQL) `<database>` 는 채우고 `<admin-password>` 는 그대로 둔다: 비밀번호는 스킬에 입력받지 않고, 이
+  파일은 커밋된다. 템플릿의 벤더 가드는 남긴다 — 자리표시가 그대로면 스크립트를 멈추므로, 파일을 그대로 실행해도
+  저장소에 보이는 비밀번호로 계정이 만들어지지 않는다. GRANT 를 직접 지어내지 말고 limits 를 줄이지도 말 것 — 성립하지 않는 부분까지 포함해 실측한
+  내용이다. 10 단계는 이 파일을 가리키고 warning(공유 인스턴스: limits)을 세션에도 출력한다. custom dialect 는
+  파일을 받지 않는다(그것을 위한 문장이 없다). 대상 DB 에 존재하지 않는 admin 자격증명을 절대 남기지 말 것.
   이 프로젝트가 sidecar 오버레이도 쓴다면(자기 docker DataSource 가 있을 때) 그 오버레이에는 `init/` 마운트가
   없다: 그 파일의 `[OPTIONAL auto-provision]` 단일 파일 마운트 줄의 주석을 푼다. 그러지 않으면 계정이 거기에
   만들어지지 않는다.
@@ -906,12 +928,14 @@ infra 가 선택을 따르게 하는 셋:
   포트 사용 가능 여부) → `docker compose -f {{DB_COMPOSE_FILE}} up -d --wait`(docker DB 인 경우) →
   `./gradlew run`. `{{DB_COMPOSE_FILE}}` 과 `{{DB_PORT_DEFAULT}}`(위)를 채운다.
   `{{IS_SNAPSHOT}}`(버전이 `-SNAPSHOT` 로 끝나는지), **`{{HAS_DB_EXTERNAL}}`**(데이터 접근 또는 jdbc-store DataSource 의
-  연결 방식이 `existing`/`other` 인 경우. 프로비저닝 DB 는 아니다 — 그 admin URL 은 host 와 port 를 스스로 갖고
+  연결 방식이 `existing`/`other` 인 경우. 프로비저닝 DB 는 아니다 — 그쪽은 `{{PROVISION_DB_EXTERNAL}}` 가 맡고
   비밀번호는 `{{SECRET_ENVS}}` 이름이라, true 로 두면 아무도 읽지 않는 `DB_PASSWORD` 를 요구하게 된다. 외부 DB 프리플라이트를 켠다: `DB_PASSWORD` 존재, `DB_HOST` 가 조용히
   `localhost` 로 떨어지지 않는지, `DB_PORT` 가 조용히 vendor 포트로 떨어지지 않는지, TCP 프로브, 그리고 DDL 을 실행하는 도구가 없다는 안내.
   `docker-compose.app.yml.template` 이 "setup.sh 의 검사"라고 말할 때 가리키는 것이 이 블록이므로 둘이
   어긋나면 안 된다), `{{HAS_DB_DOCKER}}`(데이터 접근, jdbc-store DataSource 또는 step 7 의
-  프로비저닝 DB 가 선택되고 연결 방식이 docker), `{{ISOLATION}}`(격리 모드 — `container` 일 때 스크립트가 Docker 를 확인한다), `{{DB}}`(데이터베이스가 아예
+  프로비저닝 DB 가 선택되고 연결 방식이 docker), **`{{PROVISION_DB_EXTERNAL}}`**(위 — fallback 이 `localhost` URL
+  인 `WORKER_DB_ADMIN_URL` 이 비어 있으면 경고하고, DBA 가 `db/provision-admin.sql` 을 한 번 실행한다고 알린다),
+  `{{ISOLATION}}`(격리 모드 — `container` 일 때 스크립트가 Docker 를 확인한다), `{{DB}}`(데이터베이스가 아예
   없으면 기본값인 샘플 이름 그대로 — 그때 `DB_NAME` 은 아무도 읽지 않는다),
   그리고 sidecar 3종 `{{WORKER_RUNTIME}}`(`embed`|`sidecar`. in-process 면 `embed`), `{{SIDECAR_JAR}}`,
   `{{SIDECAR_IMAGE}}`, `{{SIDECAR_SHARED_API}}`(미설정 시 각각 공백 — 그러면 스크립트가 이 트랙에 필요한
@@ -1005,6 +1029,11 @@ Docker 도 필요 없다. 그래서 실패는 기계 탓이 아니라 생성물 
   사용자에게 맡긴 `export DB_PASSWORD=<…>`. (`{{SECRET_ENVS}}` 가 비지 않음) 이름마다 `export <NAME>=<…>` 한 줄 —
   설정하지 않으면 Spring 이 `${…}` 문자열을 그대로 비밀값으로 넘기고, `./setup.sh` 는 그 자리에서 멈춘다.
   README 의 「Run the server」도 같은 말을 한다.
+- (기존 서버의 auto-provision) `db/provision-admin.sql` 을 가리킨다 — 첫 배포 전에 DBA 가 한 번 실행한다(방법은
+  그 머리말, admin 비밀번호는 저장소 밖 사본에만 넣는다) — 그리고 벤더의 `warning`(MySQL 공유 인스턴스:
+  `limits` 전부)을 출력한다. 이어서 `export WORKER_DB_ADMIN_URL=<7 단계에서 입력한 host 와 port 를 넣은 admin
+  URL>`(custom dialect 는 아니다, 입력한 URL 이 fallback 이다)과 `export WORKER_DB_ADMIN_PASSWORD=<…>`.
+  인프라 ≥ `container` 면 이것이 `.env` 의 값이다.
 - 바꾼 뒤에는 `./gradlew test` 를 다시 — 10 단계가 방금 돌린 스위트다(그 결과를 한 줄로 함께).
 - 첫 커밋 전에 `git update-index --chmod=+x gradlew setup.sh` — 모든 수준. `.gitattributes` 가 고칠 수 없는
   mode bit 다(9 단계).

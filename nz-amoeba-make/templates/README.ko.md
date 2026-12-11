@@ -44,6 +44,9 @@
     DataSource 는 items init 을 받지 않습니다(Protean 이 자체 store 테이블을 만듭니다).
   - `init.provision-admin.{mysql,postgres}.sql.template` → `init/00-provision-admin.sql`. docker 로 관리되는 DB 에서
     `worker.db.auto-provision=true` 일 때만 생성되며, scope 를 프로비저닝할 admin 계정을 만듭니다.
+  - `provision-admin.existing.sql.template` → `db/provision-admin.sql`. 기존 mysql / postgresql 서버에서
+    `worker.db.auto-provision=true` 일 때만 생성되며, `db-vendors.yaml` 의 벤더별 admin 문장을 담아 DBA 가 한 번
+    실행합니다(admin 비밀번호는 자리표시로 남습니다).
   - `schema.h2.sql.template` → 임베디드 H2 용 `src/main/resources/schema.sql`(서버·docker 없음).
   - (기존 서버 / "other" 벤더 → datasource 만, compose 없음.)
 - `support/*.java.template` — 공통 지원 패키지. **항상 생성**되며 클래스명을 유지한 채

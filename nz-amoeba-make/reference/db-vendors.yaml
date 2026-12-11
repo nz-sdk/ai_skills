@@ -48,7 +48,18 @@ vendors:
     driver_dep: "runtimeOnly 'org.postgresql:postgresql'"
     driver_class: org.postgresql.Driver
     default_port: 5432
+    # ★ THE URL FOLLOWS THE CONNECTION MODE, as for MySQL. `url` is the DOCKER one and names no sslmode, so the
+    #   driver uses its default `prefer`: TLS when the server offers it, PLAINTEXT WITHOUT A WORD when it does not
+    #   (measured, pgjdbc 42.7.11 against PostgreSQL 16). Fine for the loopback docker database, not for a remote one.
     url: "jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/{{DB}}"
+    # existing server (default): TLS required. Measured: TLSv1.3 against a server with TLS; against one without,
+    # "The server does not support SSL." instead of a plaintext fallback.
+    # ⚠ sslmode=require encrypts but does NOT verify the server certificate (it accepted a self-signed one). With a
+    #   CA available use sslmode=verify-full plus sslrootcert=<path to the CA certificate>.
+    url_existing: "jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/{{DB}}?sslmode=require"
+    # existing server WITHOUT TLS — only when the user says so explicitly in step 4. The driver's `prefer`; say in
+    # the README that the connection is unencrypted unless the server offers TLS.
+    url_existing_no_tls: "jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/{{DB}}"
     docker:
       compose_template: templates/db/docker-compose.postgres.yml.template
       init_template: templates/db/init.postgres.sql.template
@@ -82,7 +93,8 @@ vendors:
 # The questions are asked by SKILL.md step 7 ("provisioning-DB sub-flow"), the moment auto-provision is turned on:
 #   1. vendor      — mysql | postgresql (= protean.worker.db.dialect) | custom (a typed DbDialect id)
 #   2. connection  — docker | existing            (custom: existing only, the user types the whole admin URL)
-#   3. docker      → nothing more is typed. existing → host, port, (postgresql: database), admin username.
+#   3. docker      → nothing more is typed. existing → host, port, (postgresql: database, TLS yes/no), admin
+#                    username. Host and port are not written: admin-url's fallback names localhost (SKILL.md step 7).
 # What it generates:
 #   both      the vendor's `driver_dep` above. protean marks both JDBC drivers `optional`, so neither arrives
 #             transitively: without this line the first scope deploy fails on the admin connection.
@@ -91,8 +103,10 @@ vendors:
 #             NO `init/01-schema.sql` — there is no data-access DataSource to seed.
 #             {{DB}} / {{PW}} fill the compose file as usual (the compose healthcheck logs in with that account;
 #             the app does not use it). {{ADMIN_USER}} / {{ADMIN_PW}} = admin-username / a generated throwaway.
-#   existing  no compose, no init SQL. Print `provision_admin.<vendor>.statements` VERBATIM with its warning
-#             (MySQL on a shared instance: `shared_instance` instead) — the generator never composes a GRANT.
+#   existing  no compose, no init SQL. `db/provision-admin.sql` from templates/db/provision-admin.existing.sql.template
+#             carries `provision_admin.<vendor>.statements` VERBATIM with its warning (MySQL on a shared instance:
+#             `shared_instance` with all of `limits` instead); a DBA runs it once. The generator never composes a
+#             GRANT, and <admin-password> stays a placeholder — the password is never typed into the skill.
 #
 # Measured for this file (2026-12-11): MySQL 8.4.13, PostgreSQL 16.16, Connector/J 9.7.0, protean 0.0.2 sources.
 provision_admin:
@@ -118,7 +132,7 @@ provision_admin:
   mysql:
     init_template: templates/db/init.provision-admin.mysql.sql.template
     # One URL for docker and existing. No database segment — the admin connects to the server, each scope is its
-    # own database. docker: <host>:<port> = localhost:3306.
+    # own database. docker, and the fallback on an existing server: <host>:<port> = localhost:3306.
     # ★ TLS IS NOT OPTIONAL HERE, and not because of this URL. protean builds every scope URL as
     #   jdbc:mysql://<host>:<port>/<scope> with NO parameters, so the workers connect with Connector/J defaults.
     #   Measured: against a server with TLS that negotiates TLSv1.3; against a server WITHOUT TLS it fails with
@@ -184,8 +198,17 @@ provision_admin:
     init_template: templates/db/init.provision-admin.postgres.sql.template
     # The database segment is REQUIRED: a PostgreSQL scope is a SCHEMA (plus a role) inside this one database,
     # and protean derives each scope URL as the same database with ?currentSchema=<scope>.
-    # docker: <host>:<port>/<database> = localhost:5432/{{DB}}.
+    # docker: <host>:<port>/<database> = localhost:5432/{{DB}}; the fallback on an existing server:
+    # localhost:5432/<the typed database>.
     admin_url: "jdbc:postgresql://<host>:<port>/<database>"
+    # existing server that accepts TLS (asked in step 7, default yes). ★ This secures the ADMIN connection only.
+    #   protean drops every admin URL parameter when it builds a scope URL (<host>:<port>/<database>
+    #   ?currentSchema=<scope>), so the workers connect with the driver's `prefer` — measured against PostgreSQL
+    #   16: TLSv1.3 to a server with TLS, PLAINTEXT to one without, with no error either way. To make TLS mandatory
+    #   for the workers too, the server must refuse plaintext: `hostnossl all all all reject` as the FIRST line of
+    #   pg_hba.conf (TCP only; `local` socket lines are untouched). Measured: a plaintext login is then refused
+    #   ("pg_hba.conf rejects connection … no encryption") and the scope URL connects with TLSv1.3.
+    admin_url_existing: "jdbc:postgresql://<host>:<port>/<database>?sslmode=require"
     # CREATEROLE alone is not enough. Measured on 16.16: with CREATEDB CREATEROLE and nothing else, protean's
     # first statement (CREATE SCHEMA) fails with "permission denied for database". What it needs is CREATE on
     # that database; CREATEDB is not used at all (protean never creates a database on PostgreSQL).

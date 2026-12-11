@@ -58,6 +58,13 @@ admin account `{{ADMIN_USER}}` that `application.yml` names under `protean.worke
 
 ## 3. Run the server
 
+<!-- [OPTIONAL secret envs] GENERATOR: keep the paragraph below only when {{SECRET_ENVS}} is non-empty, naming
+     every name in it; otherwise delete it, with this comment. -->
+Export `<SECRET_ENVS names>` first. `application.yml` reads each with no fallback, and an unset one is not an
+error at startup: Spring passes the literal `${…}` on as the secret, which fails only where it is first used.
+`./setup.sh` names the missing ones before it starts the server.
+<!-- [/OPTIONAL secret envs] -->
+
 <!-- [OPTIONAL container isolation] GENERATOR: with protean.isolation.mode=container and
      protean.worker.runtime=embed (the default), put `./gradlew bootJar` on the line before `./gradlew run` in the
      block below and keep the paragraph after it; otherwise delete that paragraph, with this comment. -->

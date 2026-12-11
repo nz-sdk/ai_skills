@@ -14,10 +14,19 @@
 // that bean. `POST /platform/modules` installs a module, `POST /platform/shared-libs` puts jars on the module PARENT
 // classloader, `PATCH /platform/config` changes protean at runtime, `POST /platform/scopes` creates a DB tenant —
 // none of them passes any authorizer policy. So EVERY admin REST write is raised to the admin scope here, in the
-// filter chain — the only layer that sees it. That is also where the `authorizer` policy puts the config /
+// filter chain — the only layer that sees it. That is also where ExampleAuthorizer puts the config /
 // shared-lib / scope writes over MCP (CUSTOM → mcp.admin), so the two paths agree; module writes stay on mcp.write
 // only over MCP, where a per-action policy runs. Promotion gates still run on every deploy path, but gates check
 // code, not who asked.
+//
+// GENERATOR: [authorizer ONLY] wording. With the `authorizer` capability every ExampleAuthorizer in this file is
+//   the class you emitted (step 9's rename rule). Without it no per-action policy exists — protean's default
+//   lets any of the three scopes do every MCP action — so: replace the header sentence "That is also where …
+//   where a per-action policy runs." with "Over MCP no per-action policy is generated, so any of the three
+//   scopes may do every MCP action — see the README's Security section."; end the SCOPE constants' sentence
+//   after `scopes-supported`; rule (1) reads "coarse gate only — with no per-action policy generated, any of
+//   these scopes may do every MCP action"; rule (3) drops "the scope ExampleAuthorizer asks for config /
+//   shared-lib / scope writes over MCP, and". Delete this comment either way.
 //
 // WHY THE CONSTRUCTOR CHECK: only the UNSET case stops the app on its own — Boot's jwtDecoderByIssuerUri resolves
 // issuer-uri through the Environment during condition evaluation and rejects the unresolvable ${...} placeholder.
@@ -75,7 +84,7 @@ public class SecurityConfig {
 
     // Authorities as Spring renders bearer scopes: scope "mcp.read" -> authority "SCOPE_mcp.read".
     // Advertise the same names in protean.mcp.authorization.scopes-supported, and map them to actions in the
-    // ModuleActionAuthorizer bean (the `authorizer` capability's fragment, whatever the generator named it).
+    // ModuleActionAuthorizer bean, ExampleAuthorizer.
     // NOTE: these are OAUTH scopes — nothing to do with protean.worker.db.scopes (DB tenants).
     private static final String READ = "SCOPE_mcp.read";
     private static final String WRITE = "SCOPE_mcp.write";
@@ -144,13 +153,13 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.disable())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                // (1) MCP transport — coarse gate only; the ModuleActionAuthorizer bean decides per action.
+                // (1) MCP transport — coarse gate only; ExampleAuthorizer decides per action.
                 .requestMatchers("/platform/mcp", "/platform/mcp/**").hasAnyAuthority(READ, WRITE, ADMIN)
                 // (2) admin REST reads — /platform/modules, /platform/trace/*, /platform/runtimes, ...
                 .requestMatchers(HttpMethod.GET, "/platform/**").hasAnyAuthority(READ, WRITE)
                 // (3) EVERY admin REST write — modules, config, shared libs, scopes. This path bypasses
-                // ModuleActionAuthorizer entirely (see the header), so it takes mcp.admin: the scope the `authorizer`
-                // policy asks for config / shared-lib / scope writes over MCP, and above plain deploy rights for
+                // ModuleActionAuthorizer entirely (see the header), so it takes mcp.admin: the scope ExampleAuthorizer
+                // asks for config / shared-lib / scope writes over MCP, and above plain deploy rights for
                 // module writes. An agent holding mcp.write deploys through /platform/mcp instead; an operator with
                 // mcp.admin still reaches all of it. ResourceServerOnlyTest#everyAdminRestWriteNeedsTheAdminScope.
                 .requestMatchers(HttpMethod.POST, "/platform/**").hasAuthority(ADMIN)

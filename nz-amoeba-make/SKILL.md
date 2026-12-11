@@ -809,6 +809,8 @@ Engine:
     file, so the branch this project does not take stays as written, code and comments alike (the
     `OAUTH_ISSUER_URI` check in `setup.sh`, the secured smokes in `ci.yml`). Reword only comments on values
     that are live in this project — and the `SERVER_HOST` sentence above wherever it sits outside such a branch.
+    A comment ahead of the branch, on a step this project runs, is live: `ci.yml`'s "(the pool is lazy)" above
+    its vendor `case` takes the jdbc module-store wording.
   - **Drop every `[db_query_tools ONLY]` block when that capability is not selected** — `env.example.template`,
     `docker-compose.app.yml.template` and `docs/docker.md.template` carry one each, like the README's.
   - **★ PRUNE EVERY `[OPTIONAL local-db]` BLOCK WHEN NO OVERLAY IS EMITTED.** `docker-compose.local-db.yml` is
@@ -1009,6 +1011,10 @@ every command byte-for-byte** — a translated or "tidied" command is one the us
   token — and that `/platform/**` REST is open to anyone who reaches the port. Print the README's REST deploy
   (`curl -s -X POST localhost:{{PORT}}/platform/modules …`) as the way to watch a module run in this local demo;
   `tools/list` still answers — it is not an action the policy decides (measured).
+- (existing / other server DataSource) the `export DB_HOST=… DB_PORT=… DB_USER=…` lines with the values typed
+  in step 4 or 7, and `export DB_PASSWORD=<…>` with the value left to the user. (`{{SECRET_ENVS}}` non-empty)
+  one `export <NAME>=<…>` per name — unset, Spring passes the literal `${…}` on as the secret, and `./setup.sh`
+  stops on it. The README's "Run the server" says the same.
 - `./gradlew test` again after any change — the suite step 10 just ran (and its result, in one line).
 - **(step 6 ≥ `container`) the container path**, printed as its own short block:
   ```

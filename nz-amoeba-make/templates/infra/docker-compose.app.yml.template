@@ -102,7 +102,7 @@ services:
       # application.yml with another vendor's number.
       DB_PORT: ${DB_PORT:-{{DB_PORT_DEFAULT}}}
       DB_USER: ${DB_USER:?set DB_USER in .env (the application.yml fallback is the database name, not necessarily this deployment's account)}
-      # The schema name is hardcoded in application.yml's JDBC URL — only host/port/user/password change here.
+      # The database name is hardcoded in application.yml's JDBC URL — only host/port/user/password change here.
       # To change anything else, override the whole URL with SPRING_DATASOURCE_URL.
 
       # ★ WHY THIS GUARD EXISTS (details in docs/secrets.md):

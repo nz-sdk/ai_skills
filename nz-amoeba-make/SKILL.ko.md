@@ -805,7 +805,8 @@ infra 가 선택을 따르게 하는 셋:
     **이 고쳐 쓰기는 실행 시점 분기 앞에서 멈춘다.** `setup.sh` 와 `ci.yml` 은 한 파일로 두 선택을 모두
     처리하므로, 이 프로젝트가 타지 않는 분기는 코드와 주석 모두 그대로 둔다(`setup.sh` 의 `OAUTH_ISSUER_URI`
     검사, `ci.yml` 의 보호된 구성용 스모크). 이 프로젝트에서 살아 있는 값의 주석만 고친다
-    — 위 `SERVER_HOST` 문장은 그런 분기 밖에 있으면 예외로 고친다.
+    — 위 `SERVER_HOST` 문장은 그런 분기 밖에 있으면 예외로 고친다. 분기 앞, 이 프로젝트가 돌리는 단계의 주석은
+    살아 있다: `ci.yml` 의 vendor `case` 위 "(the pool is lazy)" 에는 jdbc module-store 문구를 쓴다.
   - **`db_query_tools` 를 고르지 않았다면 `[db_query_tools ONLY]` 블록을 모두 지운다** — README 처럼
     `env.example.template`, `docker-compose.app.yml.template`, `docs/docker.md.template` 에 하나씩 있다.
   - **★ 오버레이를 만들지 않았다면 `[OPTIONAL local-db]` 블록을 모두 지운다.** `docker-compose.local-db.yml` 은
@@ -999,6 +1000,10 @@ Docker 도 필요 없다. 그래서 실패는 기계 탓이 아니라 생성물 
   `/platform/**` REST 는 포트에 닿는 누구에게나 열려 있다고 말한다. README 의 REST 배포 명령(`curl -s -X POST
   localhost:{{PORT}}/platform/modules …`)을 이 로컬 데모에서 모듈이 도는 것을 보는 방법으로 출력한다.
   `tools/list` 는 정책이 판정하는 동작이 아니라 그대로 답한다(실측).
+- (기존 서버 · other 의 DataSource) 4 · 7단계에서 입력한 값으로 `export DB_HOST=… DB_PORT=… DB_USER=…` 줄과, 값은
+  사용자에게 맡긴 `export DB_PASSWORD=<…>`. (`{{SECRET_ENVS}}` 가 비지 않음) 이름마다 `export <NAME>=<…>` 한 줄 —
+  설정하지 않으면 Spring 이 `${…}` 문자열을 그대로 비밀값으로 넘기고, `./setup.sh` 는 그 자리에서 멈춘다.
+  README 의 「Run the server」도 같은 말을 한다.
 - 바꾼 뒤에는 `./gradlew test` 를 다시 — 10 단계가 방금 돌린 스위트다(그 결과를 한 줄로 함께).
 - **(6 단계 ≥ `container`) 컨테이너 경로**를 별도의 짧은 블록으로 출력한다:
   ```

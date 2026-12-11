@@ -242,9 +242,13 @@ class ResourceServerOnlyTest {
     void everyAdminRestWriteNeedsTheAdminScope() throws Exception {
         // The admin REST controllers never reach ModuleActionAuthorizer — protean calls it from McpDispatcher only —
         // so SecurityConfig's method rules are their only gate. Over MCP the config / shared-lib / scope writes are
-        // CUSTOM, which the `authorizer` policy puts behind mcp.admin, and module writes pass a per-action policy;
+        // CUSTOM, which ExampleAuthorizer puts behind mcp.admin, and module writes pass a per-action policy;
         // REST has neither, so it must not be the cheaper way in. An mcp.write token deploying a shared lib here
         // would put jars on the module PARENT classloader.
+        // GENERATOR: ExampleAuthorizer is the class you emitted (step 9's rename rule). Without the `authorizer`
+        //   capability replace the sentence "Over MCP the config … the cheaper way in." with "No per-action
+        //   policy is generated for MCP here; keeping every REST write on mcp.admin leaves config, shared libs and
+        //   scopes with operators, and stays right when one is added." Delete this comment either way.
         //
         // Every non-GET admin REST endpoint of protean 0.0.2. mcp.read and mcp.write must be refused by the chain
         // (403, before any controller runs). mcp.admin must get past it: whatever protean then answers is not 401 or

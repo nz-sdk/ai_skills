@@ -13,7 +13,8 @@
        [OPTIONAL auto-provision] — keep the two WORKER_DB_ADMIN_* rows, the "Scope provisioning" section and its
                                 troubleshooting rows only when protean.worker.db.auto-provision is on.
        [existing provisioning server] — on an existing server the WORKER_DB_ADMIN_URL row's default reads "that
-                                server's URL (`application.yml`; `.env.example` repeats it)"; in "Scope
+                                server's URL (`application.yml`; `.env.example` repeats it)" and the WORKER_DB_ADMIN_PASSWORD row's default
+                                reads `none` (no fallback on the host path either); in "Scope
                                 provisioning" the first bullet says the same instead of `localhost`, and the
                                 "With the docker provisioning database" bullet and the `network … external`
                                 troubleshooting row go.
@@ -170,7 +171,7 @@ whose uniform form equals `protean.module-store.dir`. `PROTEAN_MODULE_STORE_DIR`
 
 `protean.worker.db.auto-provision` needs an **admin** connection to the database server: with it protean creates
 one database (PostgreSQL: one schema) and one account per scope, and hands each worker a URL built from the
-admin URL's host and port. Two things follow in a container:
+admin URL's host and port. In a container:
 
 - **`WORKER_DB_ADMIN_URL` must name a host the container can reach.** `application.yml`'s fallback says
   `localhost`, which here is the container itself. The workers inherit the same host, so one value covers both.

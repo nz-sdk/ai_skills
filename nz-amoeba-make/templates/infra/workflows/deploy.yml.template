@@ -201,6 +201,32 @@ jobs:
             grep -q "^${k}=.\+$" .env || { echo "::error::${k} is empty. Check Settings ▸ Secrets and variables ▸ Actions (docs/ci-cd.md)"; exit 1; }
           done
 
+      # [OPTIONAL provision-db network] GENERATOR: keep this step only with a docker provisioning database
+      #   (docker-compose.db.yml) — the same condition as the external network in docker-compose.yml.
+      # ★ The app joins the provisioning database's compose network, which is EXTERNAL: nothing in this
+      #   workflow starts the database, and without it compose stops AFTER the build with
+      #   "network {{NAME_KEBAB}}-db_default declared as external, but could not be found". It is started once, by
+      #   hand, on this host, from a checkout of the repository — not from this workspace: docker-compose.db.yml
+      #   bind-mounts ./init, and the Docker daemon resolves that path on the host, where the runner's workspace
+      #   volume is not. docs/ci-cd.md, "Before the first deploy".
+      - name: Check the provisioning database is up
+        run: |
+          project={{NAME_KEBAB}}-db
+          if ! docker network inspect "${project}_default" >/dev/null 2>&1; then
+            echo "::error::the provisioning database is not running on this host (network ${project}_default not found). Start it once from a checkout of this repository, not the runner workspace: docker compose -f docker-compose.db.yml up -d --wait (docs/ci-cd.md, 'Before the first deploy')"
+            exit 1
+          fi
+          # Healthy, not just present: the app opens the admin connection (and a jdbc module-store) at startup.
+          for i in $(seq 1 30); do
+            if [ -n "$(docker ps -q --filter "label=com.docker.compose.project=${project}" --filter health=healthy)" ]; then
+              echo "provisioning database ok (${project})"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::network ${project}_default exists but no container of project ${project} turned healthy within 60s. Look at it on this host: docker compose -p ${project} ps"
+          exit 1
+
       - name: Deploy
         run: docker compose up -d --build
 

@@ -508,6 +508,14 @@ Check, and fix or stop on each:
   them all and module deployment silently stops working. Offer the two ways out — add authentication (set
   `mcp.authorization.resource`, which forces the issuer prompt), or relax `authorize()` to `Decision.allow()` for
   a local demo. Warning, not blocking: "deny everything" is a legitimate safe default for a local sample.
+- **authentication without an authorizer** — if MCP OAuth is on (`mcp.authorization.resource` set) but the
+  `authorizer` capability is **not** selected, **warn**: `SecurityConfig` lets a token carrying any of
+  `mcp.read` / `mcp.write` / `mcp.admin` through to `/platform/mcp`, and protean's default authorizer allows
+  every action — so a read-only token can deploy, update and delete modules over MCP (measured: a token carrying
+  only `mcp.read` deployed a module to `ACTIVE`). (The admin REST paths keep
+  their own per-method scopes; only the MCP transport rests on the authorizer.) Recommend adding `authorizer`.
+  Warning, not blocking: a sample whose every token holder is trusted may go without. The README then says so —
+  write its second warning and the Security paragraph for "no `ModuleActionAuthorizer` was generated".
 - **query tools without a server-side read-only layer** — if `db_query_tools` is selected and the step 4 vendor is
   `h2` or `other` (SQL Server, Oracle, …), **warn**: SQL Server and H2 have no read-only transaction, and an Oracle
   `PRAGMA AUTONOMOUS_TRANSACTION` function commits on its own, so the database account is the only boundary. Point
@@ -717,7 +725,8 @@ Engine:
     an unfilled `{{OAUTH}}` makes CI wait for a discovery document that is never published.
     The same four files (and `deploy.yml`) carry three more, pruned the same way:
     `[OPTIONAL auto-provision]` — keep only with `worker.db.auto-provision`;
-    `[OPTIONAL provision-db network]` — keep only with a **docker** provisioning DB;
+    `[OPTIONAL provision-db network]` — keep only with a **docker** provisioning DB (it also marks `deploy.yml`'s
+    "Check the provisioning database is up" step and `docs/ci-cd.md`'s "Before the first deploy");
     `<<secret-envs>>` — one line per name in `{{SECRET_ENVS}}` other than `WORKER_DB_ADMIN_PASSWORD`, so a
     secret the host path checks in `setup.sh` is also required on the container path. In the compose file
     that is `NAME: ${NAME:?set NAME in .env}`; in `.env.example` an empty `NAME=`; in `deploy.yml` the pair
@@ -929,6 +938,9 @@ every command byte-for-byte** — a translated or "tidied" command is one the us
 - `./gradlew run` (JDK 21).
 - (MCP) `curl -s localhost:{{PORT}}/platform/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`.
 - Hit a deployed module endpoint; `curl localhost:{{PORT}}/platform/modules` for state.
+- (MCP OAuth) print both commands above with `-H "Authorization: Bearer $TOKEN"` after the URL, and say where
+  `TOKEN` comes from (an access token of the issuer, `aud` = the resource identifier) — without it each answers
+  401, which reads as a broken server.
 - `./gradlew test` again after any change — the suite step 10 just ran (and its result, in one line).
 - **(step 6 ≥ `container`) the container path**, printed as its own short block:
   ```
@@ -948,7 +960,10 @@ every command byte-for-byte** — a translated or "tidied" command is one the us
   register the runner (`cd .github/runner && cp .env.example .env && docker compose up -d`); add the Actions
   Secrets/Variables from `docs/secrets.md`, `DEPLOY_RUNNER_NAME` included; and add the `deploy-host` label to
   exactly one runner **in the GitHub UI** — labels are fixed at registration time, so editing the compose file
-  afterwards changes nothing.
+  afterwards changes nothing. With a docker provisioning DB, also: on the deploy host, start it once from a
+  checkout of the repository — not the runner's workspace — with
+  `docker compose -f docker-compose.db.yml up -d --wait`. No deploy starts it; `deploy.yml` checks for it and
+  stops (measured: without it the first deploy died after the build on the external network).
 
 ## Notes
 - MCP is an RCE surface (compiles + hot-loads submitted sources) — off by default. Enabling it in a sample is a

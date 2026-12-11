@@ -66,22 +66,36 @@ cannot drift). `./setup.sh` uses the same variable.
 
 ## 4. Deploy a module over MCP (when MCP is enabled)
 
-<!-- GENERATOR: write exactly ONE of the two warnings below and delete the other, with this comment.
-     [OPTIONAL secured MCP] (protean.mcp.authorization.resource is set) — the first.
-     Otherwise — the second. It must not link to §Security: that section is deleted for an unsecured sample. -->
+<!-- GENERATOR: write exactly ONE of the three warnings below and delete the others, with this comment.
+     [OPTIONAL secured MCP] (protean.mcp.authorization.resource is set) — the first with the `authorizer`
+     capability, the second without it (protean's permissive default then decides every MCP action).
+     Otherwise — the third. It must not link to §Security: that section is deleted for an unsecured sample. -->
 > **MCP is an RCE surface** — it compiles and hot-loads submitted sources. Here an OAuth2 Resource Server stands
 > in front of it: every call to `/platform/**` needs a Bearer token from the Authorization Server named by
 > `OAUTH_ISSUER_URI`, and a `ModuleActionAuthorizer` decides each action — see [§Security](#security).
+
+> **MCP is an RCE surface** — it compiles and hot-loads submitted sources. Here an OAuth2 Resource Server stands
+> in front of it: every call to `/platform/**` needs a Bearer token from the Authorization Server named by
+> `OAUTH_ISSUER_URI`. **But no `ModuleActionAuthorizer` was generated**: protean's default allows every MCP
+> action, so any valid token — `mcp.read` included — can deploy and run code. See [§Security](#security).
 
 > **MCP is an RCE surface** — it compiles and hot-loads submitted sources — and **nothing authenticates the
 > caller in this sample**: anyone who can reach port {{PORT}} can deploy and run code. It is a **local demo
 > only**. Do not publish the port. To protect it, regenerate with MCP OAuth (an OAuth2 Resource Server in front
 > of `/platform/**`) and a `ModuleActionAuthorizer` policy.
 
+<!-- [OPTIONAL secured MCP] GENERATOR: keep the paragraph below, and the text ` -H "Authorization: Bearer $TOKEN"`
+     in every `/platform/**` command of this README, only when protean.mcp.authorization.resource is set.
+     Otherwise delete the paragraph, this comment, and that text (its leading space included) from each command. -->
+Every `/platform/**` command below sends `TOKEN` — set it first to an access token from that Authorization Server,
+issued for this app (its `aud` must be the resource identifier — [§The audience check](#the-audience-check)).
+Without it each call answers `401`. Which scope a call needs: [§Security](#security).
+<!-- [/OPTIONAL secured MCP] -->
+
 List the tools:
 
 ```bash
-curl -s localhost:{{PORT}}/platform/mcp -H 'Content-Type: application/json' \
+curl -s localhost:{{PORT}}/platform/mcp -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
@@ -93,7 +107,7 @@ Under auto-provision the deploy **must** carry a `scope` naming a known, ACTIVE 
 <!-- [/auto-provision ONLY] -->
 
 ```bash
-curl -s localhost:{{PORT}}/platform/mcp -H 'Content-Type: application/json' -d '{
+curl -s localhost:{{PORT}}/platform/mcp -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{
   "jsonrpc":"2.0","id":2,"method":"tools/call","params":{
     "name":"protean.deploy_module",
     "arguments":{
@@ -125,11 +139,11 @@ of database provisioning **and** of worker packing. (These are DB tenants — un
   `scope_get` / `scope_create` / `scope_open` / `scope_close` / `scope_detach` / `scope_destroy`, and REST:
 
   ```bash
-  curl -s localhost:{{PORT}}/platform/scopes                                   # list
-  curl -s -X POST localhost:{{PORT}}/platform/scopes -H 'Content-Type: application/json' -d '{"name":"tenant_z"}'
-  curl -s -X POST localhost:{{PORT}}/platform/scopes/tenant_z/close            # reopen with /open
-  curl -s -X POST localhost:{{PORT}}/platform/scopes/tenant_z/detach           # data-safe: drops the login, keeps the data
-  curl -s -X POST 'localhost:{{PORT}}/platform/scopes/tenant_z/destroy?confirm=tenant_z'   # IRREVERSIBLE
+  curl -s localhost:{{PORT}}/platform/scopes -H "Authorization: Bearer $TOKEN"                                   # list
+  curl -s -X POST localhost:{{PORT}}/platform/scopes -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"name":"tenant_z"}'
+  curl -s -X POST localhost:{{PORT}}/platform/scopes/tenant_z/close -H "Authorization: Bearer $TOKEN"            # reopen with /open
+  curl -s -X POST localhost:{{PORT}}/platform/scopes/tenant_z/detach -H "Authorization: Bearer $TOKEN"           # data-safe: drops the login, keeps the data
+  curl -s -X POST 'localhost:{{PORT}}/platform/scopes/tenant_z/destroy?confirm=tenant_z' -H "Authorization: Bearer $TOKEN"   # IRREVERSIBLE
   ```
 
   `destroy` drops the scope's data and needs `protean.worker.db.allow-destroy: true` **plus** `confirm=<name>`.
@@ -178,7 +192,7 @@ server. Two read-only tools (`mcp.read`) show the structure of the database this
 | `amoeba.describe_table` | one table's columns (type, nullability, default, auto-increment, comment), primary key, indexes, foreign keys in both directions; `database` or a `db.table` name for another database |
 
 ```bash
-curl -s localhost:{{PORT}}/platform/mcp -H 'Content-Type: application/json' -d '{
+curl -s localhost:{{PORT}}/platform/mcp -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{
   "jsonrpc":"2.0","id":3,"method":"tools/call","params":{
     "name":"amoeba.describe_table","arguments":{"table":"<table>"}}}'
 ```
@@ -373,18 +387,36 @@ The bundled test runs as a **deploy gate**; it must pass for the module to reach
 
 ```bash
 curl 'localhost:{{PORT}}/hello?name=protean'      # → hello PROTEAN
-curl localhost:{{PORT}}/platform/modules          # deployment state
+curl localhost:{{PORT}}/platform/modules -H "Authorization: Bearer $TOKEN"          # deployment state
 ```
 
 <!-- [OPTIONAL secured MCP] Include this whole section only when protean.mcp.authorization.resource is set. -->
 ## Security
 
 The MCP control plane (`/platform/**`) is a **remote code execution surface**: it compiles and hot-loads submitted
-sources. `SecurityConfig` puts an OAuth2 Resource Server in front of it, so every call needs a Bearer token, and
-the `ModuleActionAuthorizer` bean decides each `ModuleAction` on top of that.
-<!-- GENERATOR: name the authorizer class you actually emitted here, and everywhere else in this README. Single
-     fragments are renamed at generation, so a template that hardcodes the placeholder class name ships a
-     dangling reference. -->
+sources. `SecurityConfig` puts an OAuth2 Resource Server in front of it, so every call needs a Bearer token
+carrying `mcp.read`, `mcp.write` or `mcp.admin`:
+
+| Call | Scope `SecurityConfig` asks for |
+|---|---|
+| `/platform/mcp` (every MCP tool) | any of the three — what each tool may then do is decided below |
+| `GET /platform/**` (`/platform/modules`, `/platform/scopes`, …) | `mcp.read` or `mcp.write` |
+| `POST`/`PUT`/`PATCH`/`DELETE /platform/modules/**` | `mcp.admin` — this REST path never reaches an authorizer |
+| other writes (`/platform/scopes/**`, config, shared libs) | `mcp.write` |
+
+<!-- [authorizer ONLY] GENERATOR: keep this paragraph only when the `authorizer` capability was selected, and
+     name the authorizer class you actually emitted here and everywhere else in this README — single fragments
+     are renamed at generation, so a hardcoded placeholder class name is a dangling reference. Without the
+     capability delete it and keep the paragraph after it instead. -->
+Over MCP, the `ModuleActionAuthorizer` bean decides each `ModuleAction` on top of that: `READ` needs `mcp.read`
+(or `mcp.write`), `DEPLOY`/`UPDATE`/`DELETE`/`APPROVE` need `mcp.write`, and `CUSTOM` — config, shared-lib and
+scope writes, consumer tools — needs `mcp.admin`.
+<!-- [/authorizer ONLY] -->
+
+<!-- GENERATOR: keep this paragraph only when the `authorizer` capability was NOT selected. -->
+**No `ModuleActionAuthorizer` was generated.** Over MCP the first row is the only check, and protean's default
+authorizer allows every action — so a token carrying just `mcp.read` can deploy, update and delete modules.
+Regenerate with the `authorizer` capability (a per-action policy) before anyone but you can obtain a token.
 
 <!-- [OPTIONAL secured MCP] When protean.mcp.authorization.resource is NOT set, delete this whole section AND
      the RCE warning above it must instead say the surface is OPEN — a local demo only. Do not leave a Security

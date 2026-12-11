@@ -508,6 +508,14 @@ inert 이므로 하나도 묻지 않는다. `scopes` 를 비워 답하면 `[defa
   분기가 전부 거부하고, 모듈 배포가 조용히 멈춘다. 두 가지 탈출구를 제시한다 — 인증을 붙이거나
   (`mcp.authorization.resource` 를 설정하면 issuer 프롬프트가 강제된다), 로컬 데모라면 `authorize()` 를
   `Decision.allow()` 로 완화한다. 차단이 아니라 경고다: "전부 거부"는 로컬 샘플에서 정당한 안전 기본값이다.
+- **인증은 있는데 authorizer 가 없다** — MCP OAuth 를 켰는데(`mcp.authorization.resource` 설정) `authorizer`
+  capability 를 **고르지 않았으면** **경고**한다: `SecurityConfig` 는 `mcp.read` / `mcp.write` / `mcp.admin` 중
+  하나만 있는 토큰이면 `/platform/mcp` 로 들여보내고, protean 의 기본 authorizer 는 모든 동작을 허용한다 — 그래서
+  읽기 전용 토큰이 MCP 로 모듈을 배포·변경·삭제할 수 있다(실측: `mcp.read` 만 가진 토큰으로 모듈이 `ACTIVE` 까지
+  배포됐다). (관리 REST 경로는 메서드별 scope 를 따로 검사한다. MCP
+  전송만 authorizer 에 기댄다.) `authorizer` 추가를 권한다. 차단이 아니라 경고다: 토큰을 가진 사람이 모두 믿을
+  만한 샘플이라면 없이 갈 수 있다. 그때 README 는 그 사실을 적는다 — 두 번째 경고문과 Security 절의 「no
+  `ModuleActionAuthorizer` was generated」 문단을 쓴다.
 - **서버 쪽 read-only 층이 없는 쿼리 도구** — `db_query_tools` 를 골랐고 4 단계 vendor 가 `h2` 또는 `other`(SQL
   Server, Oracle …)이면 **경고**한다: SQL Server 와 H2 에는 read-only 트랜잭션이 없고, Oracle 의 `PRAGMA
   AUTONOMOUS_TRANSACTION` 함수는 스스로 커밋하므로 DB 계정이 유일한 경계다. `DB_QUERY_URL` · `DB_QUERY_USER` ·
@@ -718,7 +726,8 @@ infra 가 선택을 따르게 하는 셋:
     `{{OAUTH}}` 를 안 채우면 CI 가 나오지 않는 discovery 문서를 끝까지 기다린다.
     같은 네 파일(과 `deploy.yml`)에 표식이 셋 더 있고 같은 식으로 가지치기한다:
     `[OPTIONAL auto-provision]` — `worker.db.auto-provision` 일 때만 남긴다.
-    `[OPTIONAL provision-db network]` — **docker** 프로비저닝 DB 일 때만 남긴다.
+    `[OPTIONAL provision-db network]` — **docker** 프로비저닝 DB 일 때만 남긴다(`deploy.yml` 의 「Check the
+    provisioning database is up」 단계와 `docs/ci-cd.md` 의 「Before the first deploy」 절에도 붙어 있다).
     `<<secret-envs>>` — `{{SECRET_ENVS}}` 의 이름 중 `WORKER_DB_ADMIN_PASSWORD` 를 뺀 것마다 한 줄씩. 호스트
     경로가 `setup.sh` 에서 검사하는 secret 을 컨테이너 경로에서도 필수로 만든다. compose 파일에서는
     `NAME: ${NAME:?set NAME in .env}`, `.env.example` 에서는 빈 `NAME=`, `deploy.yml` 에서는
@@ -922,6 +931,9 @@ Docker 도 필요 없다. 그래서 실패는 기계 탓이 아니라 생성물 
 - `./gradlew run` (JDK 21).
 - (MCP) `curl -s localhost:{{PORT}}/platform/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`.
 - 배포된 모듈 엔드포인트를 호출해 본다. 상태는 `curl localhost:{{PORT}}/platform/modules`.
+- (MCP OAuth) 위 두 명령은 URL 뒤에 `-H "Authorization: Bearer $TOKEN"` 을 붙여 출력하고, `TOKEN` 을 어디서
+  얻는지(issuer 의 access token, `aud` = resource 식별자) 말한다 — 없으면 각각 401 이고, 서버가 고장 난 것처럼
+  보인다.
 - 바꾼 뒤에는 `./gradlew test` 를 다시 — 10 단계가 방금 돌린 스위트다(그 결과를 한 줄로 함께).
 - **(6 단계 ≥ `container`) 컨테이너 경로**를 별도의 짧은 블록으로 출력한다:
   ```
@@ -940,7 +952,10 @@ Docker 도 필요 없다. 그래서 실패는 기계 탓이 아니라 생성물 
   아니라 체크리스트로 출력한다: `git update-index --chmod=+x gradlew setup.sh`; 러너 등록
   (`cd .github/runner && cp .env.example .env && docker compose up -d`); `docs/secrets.md` 의 Actions
   Secrets/Variables 등록(`DEPLOY_RUNNER_NAME` 포함); 그리고 **GitHub UI 에서** 러너 딱 1대에 `deploy-host`
-  라벨 붙이기 — 라벨은 등록 시점 값이라 compose 파일을 나중에 고쳐도 바뀌지 않는다.
+  라벨 붙이기 — 라벨은 등록 시점 값이라 compose 파일을 나중에 고쳐도 바뀌지 않는다. docker 프로비저닝 DB 가
+  있으면 하나 더: 배포 호스트에서, 러너 작업 폴더가 아니라 저장소 checkout 에서
+  `docker compose -f docker-compose.db.yml up -d --wait` 로 한 번 띄운다. 어떤 배포도 그것을 띄우지 않고,
+  `deploy.yml` 은 그것을 확인해 없으면 멈춘다(실측: 없이 돌린 첫 배포가 빌드 뒤 external 네트워크에서 죽었다).
 
 ## 참고 (Notes)
 

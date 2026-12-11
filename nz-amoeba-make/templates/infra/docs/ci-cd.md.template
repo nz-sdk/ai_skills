@@ -15,6 +15,8 @@
                     ├─► CI ──► build-test ──► image
          PR:main ───┘         (test gate)  (build + smoke)
          workflow_dispatch ──► CI
+     Without a docker provisioning database [OPTIONAL provision-db network]: delete the sub-section "Before the
+     first deploy — start the provisioning database" (it carries the marker too).
      Without MCP OAuth [OPTIONAL secured MCP]: in "Reproducing CI locally" delete the three lines after
      `docker compose up -d --build` (the discovery curl and the two-line POST that expects 401), and replace
      the "`image` — four smokes" section — everything from its heading down to, not including,
@@ -146,6 +148,28 @@ Triggered by `workflow_run` (CI completed on main) plus `workflow_dispatch`.
 - `inputs.*` are **empty** under `workflow_run`, so `COMPOSE_FILE` needs the `|| 'docker-compose.yml'` fallback.
 - The smoke test curls `vars.SERVER_HOST`, never `localhost` — same sibling-container reason as above, and a
   200 there proves both that the published port is alive and that the advertised address resolves.
+
+<!-- [OPTIONAL provision-db network] Keep this sub-section only with a docker provisioning database
+     (docker-compose.db.yml); delete it, with this comment, otherwise. -->
+### Before the first deploy — start the provisioning database
+
+The app joins the provisioning database's compose network, `{{NAME_KEBAB}}-db_default`, which `docker-compose.yml`
+declares **external**: no deploy starts the database. Start it once on the deploy host, from a checkout of this
+repository — **not** from the runner's workspace: `docker-compose.db.yml` bind-mounts `./init`, and the Docker
+daemon resolves that path on the host, where the runner's workspace volume is not.
+
+```bash
+git clone {{REPO_URL}} {{NAME_KEBAB}}-db && cd {{NAME_KEBAB}}-db
+docker compose -f docker-compose.db.yml up -d --wait
+```
+
+`deploy.yml` checks for it before building (step "Check the provisioning database is up") and stops with that
+command in the error. Without the check compose stops **after** the build, with
+`network {{NAME_KEBAB}}-db_default declared as external, but could not be found`.
+
+The database outlives every deploy — `docker compose down` on the app leaves it running — and its volume holds
+every scope's data (with the jdbc module-store, the deployed modules too). Do not `down -v` it.
+<!-- [/OPTIONAL provision-db network] -->
 
 ### ⚠️ There is no approval gate
 

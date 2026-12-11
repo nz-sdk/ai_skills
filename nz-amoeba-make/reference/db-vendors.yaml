@@ -1,9 +1,13 @@
-# DB sub-flow spec — used when the `data_access` capability is selected (in-process only).
+# DB sub-flow spec — used when the `data_access` capability is selected (in-process only), and by the STORE-DB
+# sub-flow of SKILL.md step 7 when `protean.module-store.backend=jdbc` has no data-access DataSource to reuse
+# (same questions and the same spring.datasource; no `items` init, and it does not force in-process).
+# The PROVISIONING DB of worker/container auto-provision is a different sub-flow: see `provision_admin` below.
 #
 # Flow:
 #   1. Vendor  — mysql | postgresql | h2 | other   (typed name allowed for "other")
 #   2. Connection (server-backed vendors only) — existing | docker
-#        existing → the user TYPES host/port/db/user/password; generate datasource only, NO compose.
+#        existing → the user TYPES host/port/db/user (never the password — SKILL.md step 4); generate
+#                   datasource only, NO compose.
 #        docker   → generate datasource (localhost) + docker-compose + init SQL.
 #      H2 is embedded → no server/no compose; ask mem | file. "other" → user provides everything; NO compose.
 #   3. Generate: driver dep (build.gradle) + spring.datasource (application.yml) + (docker) compose+init / (h2) schema.sql.
@@ -44,7 +48,18 @@ vendors:
     driver_dep: "runtimeOnly 'org.postgresql:postgresql'"
     driver_class: org.postgresql.Driver
     default_port: 5432
+    # ★ THE URL FOLLOWS THE CONNECTION MODE, as for MySQL. `url` is the DOCKER one and names no sslmode, so the
+    #   driver uses its default `prefer`: TLS when the server offers it, PLAINTEXT WITHOUT A WORD when it does not
+    #   (measured, pgjdbc 42.7.11 against PostgreSQL 16). Fine for the loopback docker database, not for a remote one.
     url: "jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/{{DB}}"
+    # existing server (default): TLS required. Measured: TLSv1.3 against a server with TLS; against one without,
+    # "The server does not support SSL." instead of a plaintext fallback.
+    # ⚠ sslmode=require encrypts but does NOT verify the server certificate (it accepted a self-signed one). With a
+    #   CA available use sslmode=verify-full plus sslrootcert=<path to the CA certificate>.
+    url_existing: "jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/{{DB}}?sslmode=require"
+    # existing server WITHOUT TLS — only when the user says so explicitly in step 4. The driver's `prefer`; say in
+    # the README that the connection is unencrypted unless the server offers TLS.
+    url_existing_no_tls: "jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/{{DB}}"
     docker:
       compose_template: templates/db/docker-compose.postgres.yml.template
       init_template: templates/db/init.postgres.sql.template
@@ -65,39 +80,148 @@ vendors:
 
   other:
     embedded: false
-    typed_inputs: [driver_coordinate, driver_class, jdbc_url, username, password]   # user TYPES all of these
+    typed_inputs: [driver_coordinate, driver_class, jdbc_url, username]   # user TYPES these — never the password
     driver_dep: "runtimeOnly '{{driver_coordinate}}'"
     note: >-
       For any other vendor (MariaDB, Oracle, MSSQL, …): the user provides the driver Maven coordinate, the
       driver-class-name, and the JDBC URL. No docker-compose is generated — the user points at their own server.
 
-# Provisioning admin (only when protean.worker.db.auto-provision=true, i.e. worker/container mode):
-#   docker DB    → also generate templates/db/init.provision-admin.<mysql|postgres>.sql.template as
-#                  init/00-provision-admin.sql (creates the admin account with CREATE DB/USER/GRANT). {{ADMIN_USER}}
-#                  / {{ADMIN_PW}} = protean.worker.db.admin-username / admin-password.
-#   existing DB  → do NOT generate; print the statements under `provision_admin` below VERBATIM, with the warning.
-# A DataSource that ONLY backs the jdbc module-store gets NO items data init (Protean creates its own store tables).
-
-# What the provisioning admin account needs, per vendor. Printed verbatim for an existing server (SKILL.md step 9,
-# "provisioning admin") so the generator never composes a GRANT of its own.
+# ---------------------------------------------------------------------------------------------------------------
+# PROVISIONING DB — the database `protean.worker.db.auto-provision=true` creates scopes in (worker/container mode).
+# It is NOT the data-access DataSource above: the app gets no `spring.datasource` for it, protean opens its own
+# admin connection from `protean.worker.db.admin-*`, and each worker receives a scope-only URL/account.
+# The questions are asked by SKILL.md step 7 ("provisioning-DB sub-flow"), the moment auto-provision is turned on:
+#   1. vendor      — mysql | postgresql (= protean.worker.db.dialect) | custom (a typed DbDialect id)
+#   2. connection  — docker | existing            (custom: existing only, the user types the whole admin URL)
+#   3. docker      → nothing more is typed. existing → host, port, (postgresql: database, TLS yes/no), admin
+#                    username. Host and port are not written: admin-url's fallback names localhost (SKILL.md step 7).
+# What it generates:
+#   both      the vendor's `driver_dep` above. protean marks both JDBC drivers `optional`, so neither arrives
+#             transitively: without this line the first scope deploy fails on the admin connection.
+#   docker    the vendor's `docker.compose_template` (same file-name rule as data access: SKILL.md step 9
+#             "DB infra") + `init/00-provision-admin.sql` from `provision_admin.<vendor>.init_template`.
+#             NO `init/01-schema.sql` — there is no data-access DataSource to seed.
+#             {{DB}} / {{PW}} fill the compose file as usual (the compose healthcheck logs in with that account;
+#             the app does not use it). {{ADMIN_USER}} / {{ADMIN_PW}} = admin-username / a generated throwaway.
+#   existing  no compose, no init SQL. `db/provision-admin.sql` from templates/db/provision-admin.existing.sql.template
+#             carries `provision_admin.<vendor>.statements` VERBATIM with its warning (MySQL on a shared instance:
+#             `shared_instance` with all of `limits` instead); a DBA runs it once. The generator never composes a
+#             GRANT, and <admin-password> stays a placeholder — the password is never typed into the skill.
+#
+# Measured for this file (2026-12-11): MySQL 8.4.13, PostgreSQL 16.16, Connector/J 9.7.0, protean 0.0.2 sources.
 provision_admin:
+  default_admin_username: protean_admin
+
+  # Scope names protean must never be given. protean lower-cases a scope name, turns every character outside
+  # [a-z0-9_] into `_`, and uses the result UNPREFIXED as the database/schema name AND as the account name. Then
+  # createScope runs CREATE … IF NOT EXISTS, RESETS THE PASSWORD of the account with that name, and grants it ALL
+  # on the database with that name. So a scope named after something that already exists takes it over.
+  # SKILL.md step 8 blocks a seed scope (`protean.worker.db.scopes`) that normalises to one of these, and the
+  # generated README repeats the list for scopes created later through the scope admin API.
+  forbidden_scope_names:
+    all:
+      - "{{ADMIN_USER}}"       # the admin would reset its own password and lock provisioning out
+      - "{{DB}}"               # docker: the compose database and its healthcheck account (docker only —
+                               # on an existing server the line below covers it)
+    mysql: [mysql, sys, information_schema, performance_schema]
+    # measured: a scope named `mysql` hands its account ALL on the grant tables (it read mysql.user), and
+    # destroying that scope would be DROP DATABASE mysql.
+    postgresql: [public, information_schema, postgres]
+    # plus, on an existing server: every database/schema name and every account/role name already there.
+
   mysql:
+    init_template: templates/db/init.provision-admin.mysql.sql.template
+    # One URL for docker and existing. No database segment — the admin connects to the server, each scope is its
+    # own database. docker, and the fallback on an existing server: <host>:<port> = localhost:3306.
+    # ★ TLS IS NOT OPTIONAL HERE, and not because of this URL. protean builds every scope URL as
+    #   jdbc:mysql://<host>:<port>/<scope> with NO parameters, so the workers connect with Connector/J defaults.
+    #   Measured: against a server with TLS that negotiates TLSv1.3; against a server WITHOUT TLS it fails with
+    #   "Public Key Retrieval is not allowed" (caching_sha2_password). A MySQL server that cannot do TLS cannot
+    #   serve auto-provision at all — say so instead of offering a no-TLS variant. The stock mysql:8.4 image
+    #   generates its own certificate, so the docker path works as is.
+    admin_url: "jdbc:mysql://<host>:<port>/?sslMode=REQUIRED"
+    # The privilege list is every DATABASE-level privilege plus CREATE USER — not ALL. Measured: these run all
+    # six statements protean issues (CREATE DATABASE, CREATE USER, ALTER USER, GRANT ALL ON <scope>.*,
+    # DROP DATABASE, DROP USER), while SHUTDOWN, FILE and SET GLOBAL are refused. Leaving out the dynamic
+    # privileges also keeps SYSTEM_USER away from this account, which is what `shared_instance` depends on.
     statements: |
       CREATE USER IF NOT EXISTS '<admin-username>'@'%' IDENTIFIED BY '<admin-password>';
-      GRANT ALL PRIVILEGES ON *.* TO '<admin-username>'@'%' WITH GRANT OPTION;
+      GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, REFERENCES, INDEX, ALTER, CREATE TEMPORARY TABLES,
+        LOCK TABLES, EXECUTE, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, EVENT, TRIGGER, CREATE USER
+        ON *.* TO '<admin-username>'@'%' WITH GRANT OPTION;
     warning: >-
       protean names each scope database and its account after the scope itself, with no prefix, and grants the
-      scope account ALL on that database. The admin therefore has to hold those privileges on every database name
-      a scope could take, i.e. on *.* — it can read and change every schema on the instance, and a shorter
-      privilege list does not change that while mysql.* stays inside *.*. Put this account on a MySQL instance
-      used for provisioning ONLY, never on the one that holds business data or an authorization server. Do not
-      let anyone create a scope named after an existing database.
+      scope account ALL on that database. The admin therefore holds every database-level privilege on *.* — it
+      can read and change every schema on the instance, the grant tables in `mysql` included — and CREATE USER
+      lets it reset the password of, or drop, any ordinary account. Put this account on a MySQL instance used
+      for provisioning ONLY, never on the one that holds business data or an authorization server. Never create
+      a scope named after an existing database or an existing account.
+    # Asked only on the existing path: "is anything else on this MySQL instance?" If yes, print THIS instead of
+    # `statements`, with `limits`. It is a deny-list, so it is the second-best answer; say that.
+    shared_instance:
+      requires: "MySQL 8.0.16+ (partial_revokes, SYSTEM_USER)"
+      statements: |
+        -- 1. While partial_revokes is ON, % and _ in a database-level grant are no longer wildcards (measured:
+        --    a grant on `app\_%`.* stopped covering app_one). List the grants that could be relying on that:
+        SELECT User, Host, Db FROM mysql.db WHERE Db LIKE '%\\%%' OR Db LIKE '%\\_%';
+        -- 2. Turn it on, and keep it on across restarts (it cannot be turned off again while a revoke exists):
+        SET PERSIST partial_revokes = ON;
+        -- 3. The admin, with the same reduced list as on a dedicated instance:
+        CREATE USER IF NOT EXISTS '<admin-username>'@'%' IDENTIFIED BY '<admin-password>';
+        GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, REFERENCES, INDEX, ALTER, CREATE TEMPORARY TABLES,
+          LOCK TABLES, EXECUTE, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, EVENT, TRIGGER, CREATE USER
+          ON *.* TO '<admin-username>'@'%' WITH GRANT OPTION;
+        -- 4. Take the system schema and EVERY existing schema away from it. Repeat the second statement once per
+        --    schema, and again for every schema created later:
+        REVOKE SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, REFERENCES, INDEX, ALTER, CREATE TEMPORARY TABLES,
+          LOCK TABLES, EXECUTE, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, EVENT, TRIGGER
+          ON `mysql`.* FROM '<admin-username>'@'%';
+        REVOKE SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, REFERENCES, INDEX, ALTER, CREATE TEMPORARY TABLES,
+          LOCK TABLES, EXECUTE, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, EVENT, TRIGGER
+          ON `<existing-schema>`.* FROM '<admin-username>'@'%';
+        -- 5. Protect EVERY existing account. Repeat once per account, and again for every account created later:
+        GRANT SYSTEM_USER ON *.* TO '<existing-account>'@'<host>';
+      # What this was measured to do, and what it was measured NOT to do. Print all of it.
+      limits: >-
+        Measured on MySQL 8.4.13. With steps 1-5 the admin still runs everything protean needs, cannot read,
+        change, drop or grant on a revoked schema (nor on `mysql`), cannot lift the restriction itself, and an
+        account it creates inherits the restriction. A scope named after a revoked schema fails at the GRANT.
+        It cannot alter, drop or rename an account that holds SYSTEM_USER. But this is a deny-list:
+        (1) a schema created after step 4 is fully open to the admin until it is revoked too;
+        (2) an account without SYSTEM_USER can have its password reset by the admin, which then logs in as it —
+        partial revokes do not cover this, because CREATE USER is a global privilege;
+        (3) `performance_schema` cannot be revoked (MySQL refuses), so the admin can still read it;
+        (4) the admin itself must never be granted SYSTEM_USER, which is why it gets the listed privileges and
+        not ALL. A dedicated instance has none of these gaps and remains the recommendation.
+
   postgresql:
+    init_template: templates/db/init.provision-admin.postgres.sql.template
+    # The database segment is REQUIRED: a PostgreSQL scope is a SCHEMA (plus a role) inside this one database,
+    # and protean derives each scope URL as the same database with ?currentSchema=<scope>.
+    # docker: <host>:<port>/<database> = localhost:5432/{{DB}}; the fallback on an existing server:
+    # localhost:5432/<the typed database>.
+    admin_url: "jdbc:postgresql://<host>:<port>/<database>"
+    # existing server that accepts TLS (asked in step 7, default yes). ★ This secures the ADMIN connection only.
+    #   protean drops every admin URL parameter when it builds a scope URL (<host>:<port>/<database>
+    #   ?currentSchema=<scope>), so the workers connect with the driver's `prefer` — measured against PostgreSQL
+    #   16: TLSv1.3 to a server with TLS, PLAINTEXT to one without, with no error either way. To make TLS mandatory
+    #   for the workers too, the server must refuse plaintext: `hostnossl all all all reject` as the FIRST line of
+    #   pg_hba.conf (TCP only; `local` socket lines are untouched). Measured: a plaintext login is then refused
+    #   ("pg_hba.conf rejects connection … no encryption") and the scope URL connects with TLSv1.3.
+    admin_url_existing: "jdbc:postgresql://<host>:<port>/<database>?sslmode=require"
+    # CREATEROLE alone is not enough. Measured on 16.16: with CREATEDB CREATEROLE and nothing else, protean's
+    # first statement (CREATE SCHEMA) fails with "permission denied for database". What it needs is CREATE on
+    # that database; CREATEDB is not used at all (protean never creates a database on PostgreSQL).
     statements: |
-      CREATE ROLE "<admin-username>" LOGIN PASSWORD '<admin-password>' CREATEDB CREATEROLE;
+      CREATE ROLE "<admin-username>" LOGIN PASSWORD '<admin-password>' CREATEROLE;
+      GRANT CREATE ON DATABASE "<database>" TO "<admin-username>";
     warning: >-
-      CREATEROLE lets this role create and alter other non-superuser roles. Use a dedicated role for provisioning;
-      do not reuse an application or owner role.
+      Scopes are schemas inside <database>, each owned through a role of the same name. Measured on PostgreSQL
+      16: this role cannot read other schemas' tables and cannot alter or drop a role it did not create, so it
+      can share a database with application data. Before PostgreSQL 16, CREATEROLE could alter any non-superuser
+      role (not measured here) — on 15 or older use a dedicated cluster. Use a role that exists for provisioning
+      only; never reuse an application or owner role, and never create a scope named after an existing schema
+      or role.
 
 # spring.datasource block the skill writes into application.yml (server-backed vendors + other):
 #   spring:
@@ -116,8 +240,8 @@ provision_admin:
 #                     the two must agree and the fallback is throwaway by construction. Safe to publish.
 #
 #   existing / other  password: ${DB_PASSWORD}          ← NO FALLBACK. Never {{PW}} here.
-#                     On these paths {{PW}} is the password the USER TYPED for a server that already exists, i.e.
-#                     a live secret. Writing it as a fallback puts it in application.yml, which is committed.
+#                     On these paths the password belongs to a server that already exists, i.e. it is
+#                     a live secret (the skill does not ask for it). Writing it as a fallback puts it in application.yml, which is committed.
 #                     Observed: prototype/nz_trilo was GENERATED with `password: "${DB_PASSWORD:<typed-password>}"`
 #                     while prototype/nz_ammon (same skill, same `existing` path) got `password: "${DB_PASSWORD}"`.
 #                     Two results from one spec is what this note removes.

@@ -11,6 +11,17 @@
 #   security    note surfaced when enabling            requires other keys forced on (dependency rules)
 #   build_deps  gradle deps added when enabled         fragment code fragment triggered (templates/fragments/*)
 #   advanced    true → only ask in Advanced tier
+#   note / warn    more explanation for the generator. `warn` is surfaced to the user as a warning the moment
+#                  the option is turned on, the way `security` is.
+#   requires       an entry `key=a|b` means "key is one of a, b"; a BARE key means "that key is set (non-empty)".
+#   requires_when  [{when: [k=v, …], needs: <key>, why}] — when every `when` holds, `needs` must be set (step 8).
+#   secret / env   `secret: true` — never asked or written as a literal; application.yml carries `${<env>}`
+#                  and the value lives in the environment variable named by `env` (SKILL.md step 7).
+#   subflow        turning the option/capability on starts a question sequence of its own:
+#                  db (step 4), provision_db and store_db (step 7).
+#   name_input     (capability) ask the user to TYPE a name for the emitted class / tool.
+#   options        (capability) keys the capability owns, asked in step 5 in the same record shape as a group's.
+#   (`tier` is documented for completeness; no record carries it today.)
 #   test_fragment  a fragment emitted to src/TEST/java alongside `fragment`, same file naming, no rename.
 #                  For a guarantee that lives in what the generated app does NOT contain, which no amount of
 #                  reading the main source can confirm.
@@ -150,6 +161,10 @@ groups:
         build_deps:
           - "implementation 'org.springframework.boot:spring-boot-starter-security'"
           - "implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'"
+          # jwt() for ResourceServerOnlyTest#everyAdminRestWriteNeedsTheAdminScope — a token of a chosen scope
+          # through the real chain while the issuer stays unreachable. db_query_tools' QueryToolsMcpEndToEndTest
+          # uses it too; that test is emitted only with this key.
+          - "testImplementation 'org.springframework.security:spring-security-test'"
         requires_when:
           - when: [protean.mcp.authorization.resource]
             needs: spring.security.oauth2.resourceserver.jwt.issuer-uri
@@ -161,6 +176,8 @@ groups:
               it must be a real issuer identifier — the exact `iss` claim string the Authorization Server mints.
               jwk-set-uri is the equivalent alternative. It is environment-specific, so ASK for it (typed) and
               block generation if still empty; offer dropping the whole authorization block as the other way out.
+              The typed value goes into no file — application.yml reads ${OAUTH_ISSUER_URI} with no fallback — and
+              comes back in step 10 as `export OAUTH_ISSUER_URI=…` (at infra >= container: the value for .env).
           - when: [protean.mcp.authorization.resource]
             needs: spring.security.oauth2.resourceserver.jwt.audiences
             value: ${protean.mcp.authorization.resource:}
@@ -306,7 +323,18 @@ groups:
         default: in-process
         desc: >-
           in-process = same JVM (supports data-access/shared beans/library modules); worker = separate JVM,
-          crash-isolated (needs bootJar); container = one hardened Docker container per module (needs Docker + bootJar).
+          crash-isolated (no bootJar: the embed runtime starts workers from this app's own java.class.path);
+          container = one hardened Docker container per worker (needs Docker, and — embed runtime — a bootJar
+          with the `boot` classifier, which protean explodes and mounts).
+        note: >-
+          Under the embed runtime both start each worker from protean's own launcher (ProteanWorkerLauncher —
+          @EnableAutoConfiguration, no component scan) with profile `worker` — worker on this app's classpath,
+          container on the exploded bootJar (so rebuild the bootJar after changing build.gradle or resources). With
+          Spring Security's web starter on that classpath (secured_mcp; the authorizer capability alone brings only
+          spring-security-core, which has no filter chain) the workers get Boot's default chain and no
+          SecurityConfig, so every deploy fails — "worker health timeout" under worker, "container worker spawn
+          failed" under container (both measured) — the generator writes application-worker.yml and
+          protean.worker.admin-auth.enabled (SKILL.md step 8).
         # worker/container CANNOT inject host beans → data-access forces in-process.
 
   module:
@@ -370,6 +398,14 @@ groups:
           jdbc DDL is vendor-adaptive via the ModuleStoreDialect SPI — built-in h2/mysql/postgresql work out of
           the box (auto-detected, or forced with module-store.dialect). A startup self-check rejects a
           VARCHAR-truncating dialect. Other vendors (e.g. Oracle): register a ModuleStoreDialect bean.
+          Measured on 0.0.2 with MySQL: a `spring.datasource` plus the vendor's driver is all it needs (protean
+          brings spring-boot-starter-jdbc at runtime scope); it creates `module`, `module_version` and
+          `module_scope` itself; and the pool connects AT STARTUP — unlike data access, the database has to be
+          up before the app.
+        # Choosing jdbc runs the STORE-DB SUB-FLOW (SKILL.md step 7): with data access the store reuses that
+        # DataSource; without, the sub-flow asks the vendor/connection questions of db-vendors.yaml for a
+        # DataSource of its own. It is also where `module_store_dialect` gets turned on.
+        subflow: store_db
       - key: protean.module-store.dialect
         type: string
         default: "(auto-detected from DB product name)"
@@ -475,7 +511,9 @@ groups:
               The container track needs worker.sidecar.image (SidecarWorkerRuntime.containerLaunchSpec throws
               when blank); the image bundles app + shared-api, so no host bootJar is exploded and
               sidecar.jar is unused here.
-        desc: embed = explode this app's bootJar; sidecar = launch an external worker artifact.
+        desc: >-
+          embed = reuse this app's own classpath (worker: java.class.path as is; container: explode this app's
+          bootJar and mount it); sidecar = launch an external worker artifact.
       - key: protean.worker.datasource.url
         type: string
         default: ""
@@ -512,6 +550,8 @@ groups:
         requires: [protean.isolation.mode=container]
         advanced: true
         desc: Network for egress isolation (empty = Docker default).
+        # Forced to the DB compose network under auto-provision + docker DB (SKILL.md step 8): on Linux a worker
+        # container cannot reach a 127.0.0.1-published DB port through host.docker.internal.
       - key: protean.worker.container.seccomp
         type: string
         default: ""
@@ -530,6 +570,8 @@ groups:
         requires: [protean.isolation.mode=container]
         advanced: true
         desc: Hostname rewrite target so a container reaches the host DB.
+        # Forced to the DB container's name under auto-provision + docker DB (same rule as container.network).
+        # protean rewrites only `localhost` / `127.0.0.1` and keeps the port.
       # --- DB auto-provisioning (SCOPE model) ---
       - key: protean.worker.db.auto-provision
         type: boolean
@@ -542,16 +584,24 @@ groups:
           mutually isolated. WORKER/CONTAINER ONLY (in-process rejects a scoped module). Each deployed module MUST
           declare a `scope` (see the scope contract in protean-capabilities.md).
         warn: >-
-          Admin account (admin-url/username/password) needs CREATE DATABASE/USER + GRANT (MySQL) or
-          CREATE SCHEMA/ROLE (Postgres); docker DB → generate that admin in an init SQL. A module with no scope
+          Admin account (admin-url/username/password) needs the database-level privileges + CREATE USER (MySQL) or
+          CREATEROLE + CREATE on the database (Postgres) — the exact statements are `provision_admin` in
+          db-vendors.yaml; docker DB → generate that admin in an init SQL. A module with no scope
           (or an unknown/closed scope) is REJECTED at deploy/reconcile. Provisioning does NOT force capacity=1 —
-          packing is by scope up to modules-per-worker (default 128).
+          packing is by scope up to modules-per-worker (default 128). The admin connection is opened at the first
+          deploy into a scope AND at every restart that has modules to bring back — never at startup itself.
+        # Turning this on runs the PROVISIONING-DB SUB-FLOW (SKILL.md step 7; spec = `provision_admin` in
+        # db-vendors.yaml). It sets dialect / admin-url / admin-username below, so those three are not asked as
+        # plain typed keys, and it adds the vendor's JDBC driver to build_deps (protean marks both optional).
+        subflow: provision_db
       - key: protean.worker.db.scopes
         type: string-list
         default: "[]"
         advanced: true
         desc: >-
-          Startup seed allowlist of scope names (tenants) created at boot. Empty → a single implicit "default"
+          Startup seed allowlist of scope names (tenants) REGISTERED at boot (ACTIVE). Registering touches no
+          database: a scope's database/schema and account are created at the first deploy into it (measured on
+          0.0.2 — the same holds for scopes created through the scope admin API). Empty → a single implicit "default"
           scope (still must be named explicitly at deploy). Operators add more via the scope admin API; deployers
           only select. A module's `scope` must be one of the known ACTIVE scopes.
         note: >-
@@ -568,19 +618,31 @@ groups:
         default: ""
         advanced: true
         desc: Vendor for scope provisioning (or register a custom DbDialect bean, see fragment).
+        # Set by the provisioning-DB sub-flow. The fragment is emitted ONLY for a custom dialect id — a built-in
+        # mysql / postgresql needs no bean, and an unused ExampleDialect would be noise in the generated project.
         fragment: DbDialect
         companion_test: DbDialectTest
-        build_deps: ["implementation 'org.springframework:spring-jdbc'"]   # the fragment's JdbcTemplate — see db_dialect
+        # fragment / companion_test / build_deps below apply to a CUSTOM id only (the fragment's JdbcTemplate —
+        # see db_dialect). For mysql / postgresql write none of the three.
+        build_deps: ["implementation 'org.springframework:spring-jdbc'"]
       - key: protean.worker.db.admin-url
         type: string
         default: ""
         advanced: true
         desc: Admin JDBC URL used to create/drop scopes.
+        # Set by the provisioning-DB sub-flow from `provision_admin.<vendor>.admin_url` (db-vendors.yaml). protean
+        # rebuilds every scope URL from this one's host and port WITHOUT its parameters.
+        # Written as "${WORKER_DB_ADMIN_URL:<that url>}" with a `localhost` fallback for docker and an existing
+        # server alike (the latter keeps its host and port out of the repository — SKILL.md step 7); a custom
+        # dialect's typed URL is written whole. A containerised app always sets the variable (inside a container
+        # `localhost` is the container itself), and so does the host-run path on an existing server.
       - key: protean.worker.db.admin-username
         type: string
         default: ""
         advanced: true
         desc: Admin DB username.
+        # Set by the provisioning-DB sub-flow (docker: `provision_admin.default_admin_username`). A scope must
+        # never be given this name — protean would reset this account's password.
       - key: protean.worker.db.admin-password
         type: string
         default: ""
@@ -614,7 +676,16 @@ groups:
         type: boolean
         default: false
         advanced: true
-        desc: Require auth on mutating /__admin/* worker calls (hardens the container track).
+        desc: >-
+          Require auth on a worker's /__admin/* calls. On, the host generates a secret per run (leave the secret
+          unset), hands it to every worker it spawns and signs its own calls; a worker then answers every unsigned
+          /__admin call except GET /__admin/health with 401 (measured on 0.0.2: deploy, undeploy, bindings).
+        emit: >-
+          ALWAYS write `protean.worker.admin-auth.enabled: true` when isolation.mode is worker or container (the
+          block in templates/application.yml.template; never asked; asserted in ConfigMatchesSelectionTest). A
+          worker listens on every interface and its /__admin/deploy compiles what it is sent, and
+          application-worker.yml, which switches Spring Security off inside workers, relies on this key — step 8,
+          "worker control calls are signed". Do not write it for in-process isolation (no worker exists).
       - key: protean.worker.admin-auth.secret
         type: string
         default: ""
@@ -859,13 +930,12 @@ capabilities:
         - { src: query/LivePostgresQueryTest.java.template,       to: test }
         - { src: query/LiveOracleQueryTest.java.template,         to: test }
         - { src: query/LiveSqlServerQueryTest.java.template,      to: test }
-    # jwt() for QueryToolsMcpEndToEndTest, which drives the real /platform/mcp through the security chain. Harmless
-    # when that member is skipped (no secured_mcp).
+    # jwt() for QueryToolsMcpEndToEndTest comes from protean.mcp.authorization.resource's build_deps — that member
+    # is emitted only with the key, so it is not repeated here (one line per dependency).
     # networknt because query/QueryFixtures imports com.networknt.schema.* to check the tools' output against their
     # declared schema. Without interface_spec_validator nothing else puts it on the compile path — strict-schema
     # adds it runtimeOnly. Same jar, same scope rule as interface_spec_validator: ONE line, implementation wins.
     build_deps:
-      - "testImplementation 'org.springframework.security:spring-security-test'"
       - "implementation 'com.networknt:json-schema-validator:1.5.9'"
     options:
       - key: amoeba.db-query.default-rows
@@ -973,9 +1043,15 @@ capabilities:
       would emit SecurityConfig.java twice. Selecting this asks for the resource identifier, which in turn forces
       the JWT issuer prompt. Pair it with the `authorizer` capability for per-action policy on top.
     emit: >-
-      ★ ALWAYS WRITE THESE TWO ALONGSIDE THE RESOURCE, even though both default to empty:
+      ★ ALWAYS WRITE THESE THREE ALONGSIDE THE RESOURCE, even though all default to empty:
+        protean.mcp.authorization.authorization-servers: ["${OAUTH_ISSUER_URI}"]
         protean.mcp.authorization.scopes-supported: [mcp.read, mcp.write, mcp.admin]
         protean.mcp.authorization.bearer-methods-supported: [header]
+      authorization-servers is the same placeholder as the JWT issuer (see that key's note). Without it the
+      discovery document carries no authorization_servers at all (measured on 0.0.2): a client cannot find where
+      to get a token, and the generated ci.yml / deploy.yml smoke step that compares it to the issuer fails.
+      ★ No generated test catches its absence — ResourceServerOnlyTest injects its own value — so check the
+      line is in application.yml before step 10.
       SecurityConfig hardcodes SCOPE_mcp.read / mcp.write / mcp.admin, so leaving scopes-supported at its []
       default publishes a discovery document that gates on three scopes it never names. A client then cannot
       know what to request, and the failure looks like a permissions bug rather than a missing advertisement.
@@ -986,19 +1062,25 @@ capabilities:
     fragment: ModuleActionAuthorizer
     companion_test: ModuleActionAuthorizerTest
     build_deps:
-      - "implementation 'org.springframework.boot:spring-boot-starter-security'"
+      - "implementation 'org.springframework.security:spring-security-core'"
     desc: >-
       Replace the permissive default with a per-action policy (@ConditionalOnMissingBean). Decides all seven
       ModuleAction values explicitly — CUSTOM (config.set / deploy_shared_lib / scope.*) and DEBUG included, which
       the permissive default lets through. Decides on OAuth SCOPES read off the Authentication (SCOPE_mcp.*), so it
-      needs spring-security-core on the classpath — hence the build_dep. It does NOT require
-      oauth2-resource-server: bring `secured_mcp` for the supported chain, or wire your own authenticating filter
-      chain. With no chain at all every caller is scope-less and the policy denies everything (see the step 8
-      "authorizer needs authentication" check).
+      needs spring-security-core on the classpath — hence the build_dep, and only that: core carries no filter
+      chain. The starter (spring-boot-starter-security) would bring Boot's default chain, which with no
+      SecurityConfig puts the WHOLE app — module routes included — behind HTTP Basic with a generated password and
+      CSRF on every POST (measured: every README command and /hello answered 401, and no deploy path was left).
+      secured_mcp brings the starter together with its own chain. It does NOT require oauth2-resource-server:
+      bring `secured_mcp` for the supported chain, or wire your own authenticating filter chain. With no chain at
+      all every caller is scope-less and the policy denies every MCP action (see the step 8 "authorizer needs
+      authentication" check).
     note: >-
       Guards the MCP surface ONLY. protean calls authorize() from exactly one place (McpDispatcher), so the
       /platform/** admin REST controllers are a SECOND deploy path that never reaches this bean — gate those in
-      the security filter chain itself (secured_mcp's SecurityConfig does, by HTTP method). Since protean 0.0.2 the
+      the security filter chain itself. secured_mcp's SecurityConfig holds every REST write to mcp.admin, the scope
+      this policy gives CUSTOM, so a config / shared-lib / scope write costs the same on both paths; keep the two in
+      step when you change either. Since protean 0.0.2 the
       dispatcher also asks READ for resources/read, resources/subscribe and resource completion/complete, with a
       null moduleId for module-less resources — a policy that keys on moduleId must handle null.
   - id: interface_spec_validator
@@ -1415,10 +1497,13 @@ capabilities:
       NOT a code fragment — a runtime surface active under auto-provision. MCP tools protean.scope_{list,get,
       create,open,close,detach,destroy} (always listed under mcp.enabled, gated at call time) + REST
       /platform/scopes/*. Operators create/close/reopen scopes, detach (data-safe) or destroy (needs allow-destroy
-      + confirm=<name>). Document in README, don't generate code.
+      + confirm=<name>). Document in README, don't generate code. With secured_mcp the REST writes need mcp.admin
+      (SecurityConfig); over MCP the scope_* writes are CUSTOM, which the `authorizer` policy also puts on mcp.admin.
   - id: module_store_dialect
     title: Custom module-store dialect (ModuleStoreDialect SPI)
     requires: [protean.module-store.backend=jdbc]
+    # The backend is chosen in step 7, AFTER step 5 has offered capabilities — so this one is never offered
+    # there. The store-DB sub-flow turns it on (always for a typed "other" vendor, on request otherwise).
     fragment: ModuleStoreDialect
     companion_test: ModuleStoreDialectTest
     desc: >-

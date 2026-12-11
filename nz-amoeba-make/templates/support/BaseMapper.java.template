@@ -13,8 +13,8 @@
 //
 // Being an interface is forced, not chosen: a Mapper is an interface, so this cannot be a class.
 //
-// Only useful with the `mybatis` module_classpath entry selected — that is what puts mybatis + mybatis-spring on
-// the host classpath for the module to compile against.
+// Only useful when build.gradle carries mybatis + mybatis-spring (its module-facing block) — a module's Mapper
+// compiles against the host classpath, so without them no module can declare one.
 package {{PKG}}.support;
 
 public interface BaseMapper {

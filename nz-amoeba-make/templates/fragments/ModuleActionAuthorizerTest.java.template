@@ -1,7 +1,7 @@
-// Companion test of the `authorizer` fragment — emitted with it and RENAMED WITH IT (step 9): this class becomes
-// <your authorizer>Test and every ExampleAuthorizer below becomes your class name.
+// GENERATOR: companion test of the `authorizer` fragment — emitted with it and RENAMED WITH IT (step 9): this
+// class becomes <your authorizer>Test and every ExampleAuthorizer below becomes your class name.
 //
-// It pins the scope policy the fragment's header documents, as a table. A policy edit that opens an action then shows
+// Unit test of ExampleAuthorizer: it pins the scope policy that class's header documents, as a table. A policy edit that opens an action then shows
 // up as a failing row, instead of as a quiet change in who can deploy, approve or run config.set.
 //
 // GENERATOR: if step 8 relaxed the policy for a local demo (Decision.allow() for some actions), change THOSE rows of

@@ -1,8 +1,10 @@
 // [CAPABILITY: authorization policy] Replaces the permissive default (@ConditionalOnMissingBean).
 // protean delegates AUTHENTICATION to your Spring Security; this bean supplies only the POLICY (who can do what).
-// One bean per app. Needs spring-boot-starter-security on the classpath for Authentication/GrantedAuthority.
+// One bean per app. Needs spring-security-core on the classpath for Authentication/GrantedAuthority — core only:
+// the security STARTER would bring Boot's default filter chain, which without a SecurityConfig locks the whole app.
 //
-// SCOPE MAPPING — advertise these names in protean.mcp.authorization.scopes-supported so clients can request them.
+// SCOPE MAPPING — with MCP OAuth these names are advertised in protean.mcp.authorization.scopes-supported, so
+// clients can request them.
 // (These are OAUTH scopes. Nothing to do with protean.worker.db.scopes, which names DB tenants — same word, two
 // unrelated meanings.)
 //   mcp.read   READ
@@ -22,8 +24,10 @@
 //            protean.mcp.debug.enabled is off by default; open it only if you deliberately turned it on.
 //
 // SCOPE OF THIS BEAN: the MCP surface only. protean calls authorize() from exactly one place (McpDispatcher), so
-// the /platform/** admin REST controllers never reach it — that second deploy path has to be gated in the security
-// filter chain itself, which is what SecurityConfig's method rules do.
+// the /platform/** admin REST controllers never reach it — that second path has to be gated in the security filter
+// chain itself. With MCP OAuth, SecurityConfig's method rules do it: every REST write there needs mcp.admin, the
+// scope CUSTOM needs here, so a config / shared-lib / scope write costs the same on both paths. Lowering one side
+// alone makes it the cheaper way in. Without an authenticating chain that REST path is open to anyone.
 // Since protean 0.0.2 (GHSA-3wwm-m437-9pmp) McpDispatcher also asks READ for resources/read, resources/subscribe and
 // resource completion/complete, with moduleId == null for the module-less resources (protean://modules, ://traces).
 // This policy never reads moduleId, so null needs no handling — but reading resources now needs mcp.read too.

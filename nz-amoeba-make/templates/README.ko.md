@@ -31,6 +31,8 @@
 
 - `build.gradle.template` · `settings.gradle.template` · `Application.java.template` — 프로젝트 골격.
 - `application.yml.template` — **최소 베이스**. 엔진이 선택된 `protean.*` 키와 datasource 를 주입합니다.
+- `application-worker.yml.template` — `worker` 프로필. protean 의 워커 JVM 안에서 Spring Security 자동설정을 끕니다.
+  MCP OAuth(security starter)이고 `worker`/`container` 격리일 때만 씁니다.
 - `README.md.template` — 생성되는 샘플의 README. `gitignore.template` → `.gitignore` 로 씁니다.
 - `setup.sh.template` — 마지막 산출물. Linux/Ubuntu 설치·실행 스크립트(환경·전제조건 preflight → DB 기동 →
   서버 실행)를 `setup.sh` 로 생성하고 `chmod +x` 합니다. 플레이스홀더는 `{{IS_SNAPSHOT}}`,
@@ -42,6 +44,9 @@
     DataSource 는 items init 을 받지 않습니다(Protean 이 자체 store 테이블을 만듭니다).
   - `init.provision-admin.{mysql,postgres}.sql.template` → `init/00-provision-admin.sql`. docker 로 관리되는 DB 에서
     `worker.db.auto-provision=true` 일 때만 생성되며, scope 를 프로비저닝할 admin 계정을 만듭니다.
+  - `provision-admin.existing.sql.template` → `db/provision-admin.sql`. 기존 mysql / postgresql 서버에서
+    `worker.db.auto-provision=true` 일 때만 생성되며, `db-vendors.yaml` 의 벤더별 admin 문장을 담아 DBA 가 한 번
+    실행합니다(admin 비밀번호는 자리표시로 남습니다).
   - `schema.h2.sql.template` → 임베디드 H2 용 `src/main/resources/schema.sql`(서버·docker 없음).
   - (기존 서버 / "other" 벤더 → datasource 만, compose 없음.)
 - `support/*.java.template` — 공통 지원 패키지. **항상 생성**되며 클래스명을 유지한 채
@@ -63,8 +68,12 @@
   `env.example.template` → `.env.example`, `docker-compose.app.yml.template` → `docker-compose.yml`,
   `workflows/*` → `.github/workflows/*`, `runner/*` → `.github/runner/*`, `docs/*.md.template` → `docs/*.md`.
   - `docker-compose.local-db.{mysql,postgres}.yml.template` → `docker-compose.local-db.yml`. 앱 서비스에
-    `depends_on` 과 `DB_HOST` 를 덧붙이는 **오버레이**입니다. 이 수준에서는 `docker-compose.yml` 이 앱의
-    파일이므로 `db/docker-compose.*` 를 **대체**합니다. 두 개를 같은 이름으로 내보내지 마세요.
+    `depends_on` 과 `DB_HOST` 를 덧붙이는 **오버레이**이며 컨테이너 경로용입니다. 이 수준에서는
+    `docker-compose.yml` 이 앱의 파일이므로 `db/docker-compose.*` 는 `docker-compose.db.yml` 로 씁니다
+    (`setup.sh` 가 호스트 실행 경로에서 띄우는 파일). 앱과 DB 를 같은 이름으로 내보내지 마세요.
+    프로비저닝 전용 DB 에는 쓰지 않습니다. 그때는 앱이 `docker-compose.db.yml` 의 네트워크에 붙습니다.
+  - `docs/secrets.md` 는 `container` 부터, `docs/ci-cd.md` 는 `container + CI` 부터, `deploy.yml` 과
+    `runner/*` 는 `full` 에서만 내보냅니다. 각 문서의 첫 주석에 `full` 미만에서 지울 부분이 적혀 있습니다.
   - 여기서만 쓰는 플레이스홀더: `{{NAME_KEBAB}}`(`{{NAME}}` 의 `_`→`-`. 컨테이너·볼륨·compose 프로젝트
     이름을 만든다)와 `{{REPO_URL}}`(`full` 전용).
   - ⚠ `{{...}}` 가 항상 플레이스홀더는 아닙니다: `workflows/ci.yml.template` 의

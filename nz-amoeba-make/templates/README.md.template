@@ -27,7 +27,22 @@ cd <protean repo>
 
 If the coordinate is a released version already on Maven Central, skip this step.
 
-## 2. Start the database (data-access samples only)
+<!-- [OPTIONAL docker DB] GENERATOR: keep this section only when the project manages a database with docker
+     compose — data access, a jdbc module-store or the provisioning database, connection = docker. Without it
+     delete the section and renumber the ones after it.
+     · The command is `docker compose up -d` at deployment infra `none`, and
+       `docker compose -f docker-compose.db.yml up -d` at `container` or above (there `docker-compose.yml` is the
+       APP, and that command would start the app instead).
+     · Keep the `DB_*` sentence only when application.yml has a spring.datasource.
+     · A spring.datasource on an EXISTING server (no docker database): delete the section, and open the next
+       section with this line instead — "The `spring.datasource` database is an already-running server: export `DB_HOST` /
+       `DB_PORT` / `DB_USER` / `DB_PASSWORD` before starting (see `application.yml`). No tool runs DDL —
+       apply a module's schema yourself." When that DataSource only backs the jdbc module-store, end it with
+       "protean creates its module-store tables at startup." instead of the DDL sentence. When its URL is the
+       vendor's `url_existing_no_tls` (step 4), add "The connection is not encrypted: the server was given as one
+       without TLS." — PostgreSQL: "…is encrypted only if the server offers TLS (the driver's `sslmode=prefer`)."
+     · Keep the [auto-provision ONLY] paragraph only for the provisioning database. -->
+## 2. Start the database
 
 ```bash
 docker compose up -d
@@ -35,33 +50,109 @@ docker compose up -d
 
 Override the target with `DB_HOST` / `DB_PORT` / `DB_USER` / `DB_PASSWORD` (see `application.yml`).
 
+<!-- [auto-provision ONLY] -->
+This is the **provisioning** database: protean creates one database and account per **scope** in it
+(`protean.worker.db.auto-provision`). On the first boot of a fresh volume `init/00-provision-admin.sql` creates the
+admin account `{{ADMIN_USER}}` that `application.yml` names under `protean.worker.db`; set
+`WORKER_DB_ADMIN_PASSWORD` to override the generated demo password. See
+[Deploying under auto-provision](#deploying-under-auto-provision--every-module-names-a-scope).
+<!-- [/auto-provision ONLY] -->
+
 ## 3. Run the server
 
+<!-- [OPTIONAL secret envs] GENERATOR: keep the paragraph below only when {{SECRET_ENVS}} is non-empty, naming
+     every name in it; otherwise delete it, with this comment. -->
+Export `<SECRET_ENVS names>` first. `application.yml` reads each with no fallback, and an unset one is not an
+error at startup: Spring passes the literal `${…}` on as the secret, which fails only where it is first used.
+`./setup.sh` names the missing ones before it starts the server.
+<!-- [/OPTIONAL secret envs] -->
+
+<!-- [existing provisioning server] GENERATOR: keep the part below only for auto-provision on an EXISTING mysql /
+     postgresql server (not a custom dialect). Write the vendor's admin URL in the export line with `<host>` and
+     `<port>` left as they are — MySQL `jdbc:mysql://<host>:<port>/?sslMode=REQUIRED`, PostgreSQL
+     `jdbc:postgresql://<host>:<port>/<the database>` plus `?sslmode=require` when step 7 chose TLS. -->
+The provisioning server is an already-running one. Before the first deploy a DBA runs
+[`db/provision-admin.sql`](db/provision-admin.sql) once — its header says how; the admin password goes into a copy
+outside the repository, never into the file. Then point the app at the server:
+
+```bash
+export WORKER_DB_ADMIN_URL='jdbc:mysql://<host>:<port>/?sslMode=REQUIRED'
+export WORKER_DB_ADMIN_PASSWORD=<the password that script set>
+```
+
+`application.yml`'s fallback for `WORKER_DB_ADMIN_URL` is a `localhost` URL, the publish-safe default: the
+server's host and port are in no committed file. `./setup.sh` warns while it is unset.
+<!-- [/existing provisioning server] -->
+
+<!-- [OPTIONAL container isolation] GENERATOR: with protean.isolation.mode=container and
+     protean.worker.runtime=embed (the default), put `./gradlew bootJar` on the line before `./gradlew run` in the
+     block below and keep the paragraph after it; otherwise delete that paragraph, with this comment. -->
 ```bash
 ./gradlew run
 ```
+
+`container` isolation starts each worker from the exploded bootJar (`build/libs/*-boot.jar`), not from the
+classpath `./gradlew run` uses: without it the first deploy answers `bootJar lookup failed (build/libs). 'gradle
+bootJar' required`. Build it again after changing `build.gradle` or anything under `src/main/resources` — the
+workers do not see the change until then. `./setup.sh` builds it for you.
+<!-- [/OPTIONAL container isolation] -->
 
 Override the HTTP port with `SERVER_PORT` (it drives both `server.port` and the advertised MCP address, so the two
 cannot drift). `./setup.sh` uses the same variable.
 
 ## 4. Deploy a module over MCP (when MCP is enabled)
 
-> **MCP is an RCE surface** — it compiles and hot-loads submitted sources. This sample enables it with
-> permissive authorization for a **local demo only**. For anything real, add authentication (Bearer/OAuth via
-> Spring Security) and a `ModuleActionAuthorizer` policy — see [§Security](#security).
+<!-- GENERATOR: write exactly ONE of the four warnings below and delete the others, with this comment.
+     [OPTIONAL secured MCP] (protean.mcp.authorization.resource is set) — the first with the `authorizer`
+     capability, the second without it (protean's permissive default then decides every MCP action).
+     Otherwise — the third, or the fourth with the `authorizer` capability (it then refuses every MCP action and
+     the deploy example below answers PERMISSION_DENIED; name the authorizer class you emitted). Neither may link
+     to §Security: that section is deleted for an unsecured sample. -->
+> **MCP is an RCE surface** — it compiles and hot-loads submitted sources. Here an OAuth2 Resource Server stands
+> in front of it: every call to `/platform/**` needs a Bearer token from the Authorization Server named by
+> `OAUTH_ISSUER_URI`, and a `ModuleActionAuthorizer` decides each action — see [§Security](#security).
+
+> **MCP is an RCE surface** — it compiles and hot-loads submitted sources. Here an OAuth2 Resource Server stands
+> in front of it: every call to `/platform/**` needs a Bearer token from the Authorization Server named by
+> `OAUTH_ISSUER_URI`. **But no `ModuleActionAuthorizer` was generated**: protean's default allows every MCP
+> action, so any valid token — `mcp.read` included — can deploy and run code. See [§Security](#security).
+
+> **MCP is an RCE surface** — it compiles and hot-loads submitted sources — and **nothing authenticates the
+> caller in this sample**: anyone who can reach port {{PORT}} can deploy and run code. It is a **local demo
+> only**. Do not publish the port. To protect it, regenerate with MCP OAuth (an OAuth2 Resource Server in front
+> of `/platform/**`) and a `ModuleActionAuthorizer` policy.
+
+> **MCP is an RCE surface** — it compiles and hot-loads submitted sources — and **nothing authenticates the
+> caller in this sample.** The `ModuleActionAuthorizer` decides on token scopes and there is no token, so it
+> refuses every MCP action: the deploy example below answers `PERMISSION_DENIED … mcp.* scope is required`. The
+> REST admin API under `/platform/**` checks nothing — anyone who can reach port {{PORT}} can deploy and run code
+> through it. It is a **local demo only**. Do not publish the port. Regenerate with MCP OAuth (an OAuth2 Resource
+> Server in front of `/platform/**`), or — for a local demo — let `authorize()` allow the actions you want open.
+
+<!-- [OPTIONAL secured MCP] GENERATOR: keep the paragraph below, and the text ` -H "Authorization: Bearer $TOKEN"`
+     in every `/platform/**` command of this README, only when protean.mcp.authorization.resource is set.
+     Otherwise delete the paragraph, this comment, and that text (its leading space included) from each command. -->
+Every `/platform/**` command below sends `TOKEN` — set it first to an access token from that Authorization Server,
+issued for this app (its `aud` must be the resource identifier — [§The audience check](#the-audience-check)).
+Without it each call answers `401`. Which scope a call needs: [§Security](#security).
+<!-- [/OPTIONAL secured MCP] -->
 
 List the tools:
 
 ```bash
-curl -s localhost:{{PORT}}/platform/mcp -H 'Content-Type: application/json' \
+curl -s localhost:{{PORT}}/platform/mcp -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
 Deploy a module (`deploy_module` carries sources in `files[]`; FQCN = package + filename). Over the raw JSON-RPC
 endpoint the tool name uses a **dot** (`protean.deploy_module`), not the underscore of the MCP client tool.
+<!-- [auto-provision ONLY] GENERATOR: add `"scope":"<a seed scope>"` to the example's `arguments`, right after
+     `"controller"` — without it the pasted command is rejected — and keep the sentence below. -->
+Under auto-provision the deploy **must** carry a `scope` naming a known, ACTIVE scope.
+<!-- [/auto-provision ONLY] -->
 
 ```bash
-curl -s localhost:{{PORT}}/platform/mcp -H 'Content-Type: application/json' -d '{
+curl -s localhost:{{PORT}}/platform/mcp -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{
   "jsonrpc":"2.0","id":2,"method":"tools/call","params":{
     "name":"protean.deploy_module",
     "arguments":{
@@ -73,6 +164,92 @@ curl -s localhost:{{PORT}}/platform/mcp -H 'Content-Type: application/json' -d '
     }
   }}'
 ```
+
+<!-- [authorizer without MCP OAuth] GENERATOR: keep the paragraph and the command below only with the
+     `authorizer` capability and NO protean.mcp.authorization.resource (the fourth warning above); otherwise
+     delete both, with this comment. Under auto-provision add `"scope":"<a seed scope>"` right after
+     `"controllerFqcn"`, as in the MCP example. -->
+In this sample the MCP call above is refused. To watch the module run, send the same module to the REST admin
+API, which checks nothing — the open door the warning above is about, so keep it to this local demo. `sources`
+and `tests` map each class's FQCN to its source; the answer is `201` with `"desiredState":"ACTIVE"`.
+
+```bash
+curl -s -X POST localhost:{{PORT}}/platform/modules -H 'Content-Type: application/json' -d '{
+  "id":"hello","version":"1","controllerFqcn":"gen.HelloController","componentFqcns":["gen.HelloController"],
+  "sources":{"gen.HelloController":"package gen;\nimport org.springframework.web.bind.annotation.*;\n@RestController\npublic class HelloController {\n  public static String up(String s){ return s.toUpperCase(); }\n  @GetMapping(\"/hello\")\n  public String hello(@RequestParam(defaultValue=\"world\") String name){ return \"hello \"+up(name); }\n}\n"},
+  "tests":{"gen.HelloTest":"package gen;\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.assertEquals;\nclass HelloTest {\n  @Test void up(){ assertEquals(\"HI\", HelloController.up(\"hi\")); }\n}\n"}
+}'
+```
+<!-- [/authorizer without MCP OAuth] -->
+
+<!-- [auto-provision ONLY] Drop this section when protean.worker.db.auto-provision is not on.
+     GENERATOR: fill `<seed scopes>` with protean.worker.db.scopes, and write the vendor's words — MySQL: one
+     DATABASE + account per scope; PostgreSQL: one SCHEMA + role per scope, inside the admin URL's database
+     (docker: `{{DB}}`; an existing server: the database typed in step 7 — not a store DataSource's `{{DB}}`).
+     For PostgreSQL also write "a scope's schema" where the text says "a scope's database", and replace the "Keep
+     this database server for protean alone" bullet with the gist of `provision_admin.postgresql.warning`: a role
+     that exists for provisioning only, never an application or owner role; on PostgreSQL 15 or older a dedicated
+     cluster. Keep the vendor's TLS bullet and delete the other: the first for MySQL, the second for PostgreSQL —
+     there drop its last sentence on an existing server, and its `pg_hba.conf` sentence for the docker database.
+     In "Names a scope must never take" list `provision_admin.forbidden_scope_names`
+     (`all` + the vendor's) with the values filled in; for an EXISTING server add "and every database, schema,
+     account and role already on that server" and drop the `{{DB}}` item (it names the compose database).
+     Replace "docker" wording when the server is an existing one. -->
+### Deploying under auto-provision — every module names a scope
+
+`protean.worker.db.auto-provision: true` turns a deploy into "select a **scope**". A scope is a DB tenant: the unit
+of database provisioning **and** of worker packing. (These are DB tenants — unrelated to OAuth scopes.)
+
+- **Every module deploy MUST pass a `scope`** — the `scope` deploy argument, or `scope:` in `module.yaml` — naming a
+  seeded/ACTIVE scope. A module with no scope, with an unknown or closed scope, or a scoped module routed to
+  `in-process` isolation is rejected at deploy/reconcile. The seed list is `protean.worker.db.scopes:
+  [<seed scopes>]` in `application.yml`.
+- **Scope admin surface** — operators create scopes, deployers only select them. MCP tools `protean.scope_list` /
+  `scope_get` / `scope_create` / `scope_open` / `scope_close` / `scope_detach` / `scope_destroy`, and REST:
+
+  ```bash
+  curl -s localhost:{{PORT}}/platform/scopes -H "Authorization: Bearer $TOKEN"                                   # list
+  curl -s -X POST localhost:{{PORT}}/platform/scopes -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"name":"tenant_z"}'
+  curl -s -X POST localhost:{{PORT}}/platform/scopes/tenant_z/close -H "Authorization: Bearer $TOKEN"            # reopen with /open
+  curl -s -X POST localhost:{{PORT}}/platform/scopes/tenant_z/detach -H "Authorization: Bearer $TOKEN"           # data-safe: drops the login, keeps the data
+  curl -s -X POST 'localhost:{{PORT}}/platform/scopes/tenant_z/destroy?confirm=tenant_z' -H "Authorization: Bearer $TOKEN"   # IRREVERSIBLE
+  ```
+
+  `destroy` drops the scope's data and needs `protean.worker.db.allow-destroy: true` **plus** `confirm=<name>`.
+  `detach` is data-safe and always allowed. Undeploying a module never tears a scope down.
+  <!-- [OPTIONAL secured MCP] Keep the next sentence only when protean.mcp.authorization.resource is set. -->
+  These REST writes need a token carrying **`mcp.admin`**; `mcp.read` or `mcp.write` can list scopes but not change
+  them ([§Security](#security)).
+  <!-- [/OPTIONAL secured MCP] -->
+- **Creating a scope only registers it.** Its database and account appear at the **first deploy into it** — and
+  protean opens the admin connection again **at every restart**, to bring the deployed modules back. So a wrong
+  `protean.worker.db.admin-url`, a missing or wrong `WORKER_DB_ADMIN_PASSWORD`, or a missing grant never shows
+  in a clean start: it shows as a failed first deploy, or after a restart as `reconcile: recovered 0/N modules`
+  in the log with every module route answering 404.
+- **Names a scope must never take.** protean lower-cases a scope name, turns every character outside `[a-z0-9_]`
+  into `_`, and uses the result **unprefixed** as the database name **and** as the account name — then resets that
+  account's password and grants it everything on that database. So never create a scope named `{{ADMIN_USER}}`
+  (the admin would reset its own password and lock provisioning out), `{{DB}}` (the compose database and its
+  healthcheck account), or a system schema of the server. The seed list was checked when this sample was
+  generated; scopes created later through the scope admin API are **not** checked.
+- **Keep this database server for protean alone.** The admin account can create and drop on any database name
+  a scope could take. Do not point `admin-url` at a server that holds business data or an authorization server.
+- **TLS.** protean builds each scope's JDBC URL from the admin URL's host and port **without parameters**, so the
+  workers connect with Connector/J defaults. The stock `mysql:8.4` image generates its own certificate, so the
+  docker database works as is; a MySQL server without TLS cannot serve auto-provision.
+- **TLS.** protean builds each scope's JDBC URL from the admin URL's host, port and database **without its
+  parameters** (only `?currentSchema=<scope>`), so an `sslmode=require` in `admin-url` does not reach the workers:
+  they connect with the driver's default `prefer` — TLS when the server offers it, **plaintext without a warning**
+  when it does not. To make TLS mandatory for them as well, have the server refuse plaintext: a first line
+  `hostnossl all all all reject` in `pg_hba.conf`. The docker database runs without TLS and is published on this
+  machine's loopback only.
+- **Packing** — same-scope modules share one provisioned database and pack into a shared worker, up to
+  `protean.worker.modules-per-worker` (default 128). Set it to `1` for strict one-module-per-worker isolation.
+- **The JDBC driver** is declared in `build.gradle` on purpose: protean marks its drivers `optional`, so without
+  that line the admin connection has no driver.
+- **DDL is executed by a human.** No tool runs DDL — a scope's database is created empty. Ship a module's schema
+  as a `<mod>-ddl.sql` artifact and apply it to the scope's database yourself.
+<!-- [/auto-provision ONLY] -->
 
 **Streaming and WebSocket.** A module may return an `SseEmitter` — nothing here restricts it to request/response,
 and `protean.module.request-timeout-ms` does not cut an async stream short. Prefer `isolation.mode=in-process` for
@@ -94,7 +271,7 @@ server. Two read-only tools (`mcp.read`) show the structure of the database this
 | `amoeba.describe_table` | one table's columns (type, nullability, default, auto-increment, comment), primary key, indexes, foreign keys in both directions; `database` or a `db.table` name for another database |
 
 ```bash
-curl -s localhost:{{PORT}}/platform/mcp -H 'Content-Type: application/json' -d '{
+curl -s localhost:{{PORT}}/platform/mcp -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{
   "jsonrpc":"2.0","id":3,"method":"tools/call","params":{
     "name":"amoeba.describe_table","arguments":{"table":"<table>"}}}'
 ```
@@ -124,7 +301,8 @@ Each statement is checked before it is sent (one `SELECT`/`WITH` statement; no w
 side-effect functions or system schemas — quote a column that is named like a refused keyword), then runs in a
 read-only transaction where the vendor has one and is **always rolled back**. The check is a safety layer, **not the
 boundary — the account is**: set `DB_QUERY_URL` / `DB_QUERY_USER` / `DB_QUERY_PASSWORD` to an account granted
-`SELECT` on the business tables only (docs/docker.md). Without it the tools run as the app's own account. SQL Server
+`SELECT` on the business tables only (the statements are in `docs/docker.md` when this project was generated with
+deployment infra). Without it the tools run as the app's own account. SQL Server
 and H2 have no server-side read-only mode, so there the account is all that stops a function that writes.
 <!-- [/db_query_tools ONLY] -->
 
@@ -243,6 +421,9 @@ Both are empty. They exist so a cross-cutting concern can be added in one file l
 instead of requiring an edit to each module that was already deployed. The Controller extends nothing — its seam
 is `CommonInterceptor`, which already sees module routes.
 
+<!-- [data_access ONLY] GENERATOR: drop everything from here to [/data_access ONLY] when the project has no data
+     access — there is no host DataSource and no transaction to speak of. Inside it, drop the part marked
+     [interface_spec_validator ONLY] when that capability was not selected: it describes the generated skeleton. -->
 **`@Transactional` goes on the Service. Not the Mapper, not the Controller.** A MyBatis Mapper is a proxy
 generated by `MapperFactoryBean`, so the annotation there is not honoured — it looks like a boundary and is not
 one. On a Controller the transaction would wrap request parsing and response serialisation, holding the connection
@@ -256,6 +437,10 @@ for the whole exchange.
 > **Design so you do not need one: one use case = one write statement.** Needing several is itself a signal to
 > revisit the design, because the annotation that looks like it protects you does nothing.
 >
+> <!-- [interface_spec_validator ONLY] Without that capability replace the rest of this quote, through the end of
+>      the "Four workarounds" paragraph (the "Scope of the transaction" paragraph after it stays), with: "Two ways out, both the module's own doing: add `@EnableTransactionManagement`
+>      and a `PlatformTransactionManager` in the module's own `@Configuration`, or inject the host's
+>      `PlatformTransactionManager` and use a `TransactionTemplate`." -->
 > The two escape hatches are **conditional on this project's configuration**, and under a pinned skeleton
 > (`amoeba.skeleton.spec-overrides-allowed: false`) the first one does not exist:
 >
@@ -272,23 +457,51 @@ for the whole exchange.
 > Scope of the transaction once it works: in-process with this app's `DataSource` and transaction manager →
 > participates in the host transaction. In-process with a `DataSource` the module creates → independent. Under
 > `worker`/`container` isolation → a separate process, so always independent.
+<!-- [/data_access ONLY] -->
 
+<!-- GENERATOR: the sentence below is for protean.gate.tests-enabled=true (the default). With that gate off write
+     instead: "The tests gate is off in this sample (`protean.gate.tests-enabled: false`), so the bundled test is
+     not run at deploy. Then:" -->
 The bundled test runs as a **deploy gate**; it must pass for the module to reach `ACTIVE`. Then:
 
 ```bash
 curl 'localhost:{{PORT}}/hello?name=protean'      # → hello PROTEAN
-curl localhost:{{PORT}}/platform/modules          # deployment state
+curl localhost:{{PORT}}/platform/modules -H "Authorization: Bearer $TOKEN"          # deployment state
 ```
 
 <!-- [OPTIONAL secured MCP] Include this whole section only when protean.mcp.authorization.resource is set. -->
 ## Security
 
 The MCP control plane (`/platform/**`) is a **remote code execution surface**: it compiles and hot-loads submitted
-sources. `SecurityConfig` puts an OAuth2 Resource Server in front of it, so every call needs a Bearer token, and
-the `ModuleActionAuthorizer` bean decides each `ModuleAction` on top of that.
-<!-- GENERATOR: name the authorizer class you actually emitted here, and everywhere else in this README. Single
-     fragments are renamed at generation, so a template that hardcodes the placeholder class name ships a
-     dangling reference. -->
+sources. `SecurityConfig` puts an OAuth2 Resource Server in front of it, so every call needs a Bearer token
+carrying `mcp.read`, `mcp.write` or `mcp.admin`:
+
+| Call | Scope `SecurityConfig` asks for |
+|---|---|
+| `/platform/mcp` (every MCP tool) | any of the three — what each tool may then do is decided below |
+| `GET /platform/**` (`/platform/modules`, `/platform/scopes`, …) | `mcp.read` or `mcp.write` |
+| `POST`/`PUT`/`PATCH`/`DELETE /platform/**` — modules, scopes, config, shared libs | `mcp.admin` — this REST path never reaches an authorizer |
+
+<!-- [authorizer ONLY] GENERATOR: keep this paragraph only when the `authorizer` capability was selected, and
+     name the authorizer class you actually emitted here and everywhere else in this README — single fragments
+     are renamed at generation, so a hardcoded placeholder class name is a dangling reference. Without the
+     capability delete it and keep the paragraph after it instead. -->
+Over MCP, the `ModuleActionAuthorizer` bean decides each `ModuleAction` on top of that: `READ` needs `mcp.read`
+(or `mcp.write`), `DEPLOY`/`UPDATE`/`DELETE`/`APPROVE` need `mcp.write`, and `CUSTOM` — config, shared-lib and
+scope writes, consumer tools — needs `mcp.admin`, the scope the same writes take over REST.
+<!-- [/authorizer ONLY] -->
+
+<!-- GENERATOR: keep this paragraph only when the `authorizer` capability was NOT selected. -->
+**No `ModuleActionAuthorizer` was generated.** Over MCP the first row is the only check, and protean's default
+authorizer allows every action — so a token carrying just `mcp.read` can deploy, update and delete modules.
+Regenerate with the `authorizer` capability (a per-action policy) before anyone but you can obtain a token.
+
+<!-- [OPTIONAL worker security-off] Keep this paragraph only when application-worker.yml was written. -->
+**Workers run without Spring Security — on purpose.** Under `worker`/`container` isolation protean starts each
+worker from its own launcher, so `SecurityConfig` is not in it. `application-worker.yml` switches the security
+auto-configuration off there, and `protean.worker.admin-auth` makes every `/__admin` call to a worker carry a
+per-run secret instead. Without that file every deploy fails with `worker health timeout` — the workers answer
+protean's readiness probe with 401 while the app itself looks healthy. A worker serves no `/platform/**`.
 
 <!-- [OPTIONAL secured MCP] When protean.mcp.authorization.resource is NOT set, delete this whole section AND
      the RCE warning above it must instead say the surface is OPEN — a local demo only. Do not leave a Security
@@ -434,13 +647,23 @@ If the next log still says `30000ms`, set `MCP_TIMEOUT` as a user environment va
 
 ## Layout
 
+<!-- GENERATOR: list what you actually wrote. The lines marked (…) are conditional — delete the ones that do not
+     apply, fix the docker-compose.yml comment (the DATABASE at infra `none`, the APP at `container` or above,
+     where the database file is docker-compose.db.yml), and add the fragments, bundles and infra files of this
+     selection. Delete this comment. -->
 ```
 prototype/{{NAME}}/
-├── build.gradle          # mavenLocal + mavenCentral, {{COORD}}:{{VERSION}}, spring web (+ selected extras)
-├── settings.gradle       # standalone build
-├── docker-compose.yml    # (data-access) local MySQL
+├── build.gradle          # mavenCentral + mavenLocal, {{COORD}}:{{VERSION}}, spring web (+ selected extras)
+├── settings.gradle       # standalone build + the JDK 21 toolchain resolver
+├── setup.sh              # preflight checks, then database (if any) + server
+├── docker-compose.yml    # (docker database) the local database
+├── init/                 # (docker database) SQL run on the first boot of a fresh volume
+├── db/provision-admin.sql # (auto-provision on an existing server) the admin account — a DBA runs it once
 ├── gradlew / gradlew.bat # Gradle wrapper
-└── src/main/
-    ├── java/{{PKG_PATH}}/Application.java   # plain @SpringBootApplication (no Protean code)
-    └── resources/application.yml            # selected protean.* config
+└── src/
+    ├── main/java/{{PKG_PATH}}/Application.java   # plain @SpringBootApplication (no Protean code)
+    ├── main/java/{{PKG_PATH}}/support/           # base types and hooks every sample gets
+    ├── main/resources/application.yml            # selected protean.* config
+    ├── main/resources/application-worker.yml     # (worker/container isolation + Spring Security) the workers' profile
+    └── test/java/{{PKG_PATH}}/                   # ConfigMatchesSelectionTest + the tests of what was generated
 ```

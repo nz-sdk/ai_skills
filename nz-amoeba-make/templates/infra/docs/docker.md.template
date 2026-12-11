@@ -5,7 +5,43 @@
        [OPTIONAL secured MCP] — without MCP OAuth, delete the OAUTH_ISSUER_URI row and the
                                 "OAUTH_ISSUER_URI is not this app's address" section and its troubleshooting rows.
        [OPTIONAL server DB]   — for h2 or no data access delete the DB_* rows; for a typed "other" vendor keep
-                                only DB_USER and DB_PASSWORD.
+                                only DB_USER and DB_PASSWORD. (A jdbc module-store DataSource counts as a
+                                server DB.) With no spring.datasource at all also delete the troubleshooting row
+                                "First module deploy fails on the database".
+       [existing server]      — with {{HAS_DB_EXTERNAL}} true (an existing mysql / postgresql server) the DB_PORT
+                                row reads Default `none`, Required **Yes**: docker-compose.yml guards it with :?.
+       [OPTIONAL auto-provision] — keep the two WORKER_DB_ADMIN_* rows, the "Scope provisioning" section and its
+                                troubleshooting rows only when protean.worker.db.auto-provision is on.
+       [existing provisioning server] — on an existing server the WORKER_DB_ADMIN_PASSWORD row's default reads
+                                `none` (no fallback on the host path either), and in "Scope provisioning" the
+                                "With the docker provisioning database" bullet and the `network … external`
+                                troubleshooting row go. [custom dialect] With a custom dialect the
+                                WORKER_DB_ADMIN_URL row's default reads "the typed URL (`application.yml`;
+                                `.env.example` repeats it)" and the first "Scope provisioning" bullet says the
+                                same instead of `localhost`.
+       With only the jdbc module-store on the database, the "No local database" note says "protean creates its
+                                module-store tables at startup" in place of "the schema is applied by a human
+                                (no tool runs DDL)".
+     Without MCP OAuth, [OPTIONAL secured MCP] also covers: the "Both sides of `ports`" section's paragraph
+     (replace all of it with "`SERVER_PORT` is the bind port inside the container; publish it under the same
+     number, and to change the external port change `SERVER_PORT` alone."), the "Binds to" cells of SERVER_PORT
+     (just `server.port`) and SERVER_HOST ("nothing in this sample reads it — no discovery document advertises
+     a host"), the
+     Healthcheck section (replace with its unsecured paragraph) and the four troubleshooting rows that mention
+     the issuer, 401, the Authorization Server endpoint or the MCP client.
+       [OPTIONAL local-db]    — when docker-compose.local-db.yml is not emitted, also delete the `…-mysql-data`
+                                row of "Volumes" and the whole "The sidecar overlay" section. (With a
+                                postgresql overlay that row names `{{NAME_KEBAB}}-postgres-data`.)
+       [jdbc module-store]    — with protean.module-store.backend=jdbc: of the two "Teardown" paragraphs keep
+                                the jdbc one and reword the first to "`docker compose down` stops the app;
+                                the `…-modules` volume is unused."; in "Volumes" the `…-modules` row holds
+                                "nothing — the jdbc module-store keeps modules in the database" and losing
+                                it means "nothing"; delete the troubleshooting rows "Modules vanish after
+                                `down -v`" and "`Permission denied` writing modules"; and replace the row
+                                "First module deploy fails on the database" with
+                                "App refuses to start: `Failed to obtain JDBC Connection` | the jdbc
+                                module-store connects at startup — the database is down or a `DB_*` value
+                                is wrong". WITHOUT jdbc delete the jdbc "Teardown" paragraph instead.
      Then make the Quick start comment below name only the values that are left. -->
 
 ## Quick start
@@ -17,15 +53,22 @@ docker compose ps             # wait for STATUS to read (healthy)
 docker compose logs -f
 ```
 
-<!-- [OPTIONAL local-db] GENERATOR: replace this whole block with the "no local database" paragraph below when
+<!-- [OPTIONAL local-db] GENERATOR: replace this whole block (the sentence and the fenced command under this
+     note — not the Teardown paragraphs) with the "no local database" paragraph below when
      docker-compose.local-db.yml is not emitted (existing DB server, h2, or other). Leaving it in documents a
      command that cannot run.
 
      No local database:
        **There is no local-database sidecar in this project.** It was generated against an already-running
        database, so no `docker-compose.local-db.yml` and no `init/*.sql` were emitted, and the schema is applied
-       by a human once (`db/schema.sql`). To gain a throwaway local database, add a service to
-       `docker-compose.yml` and point `DB_HOST` at it. -->
+       by a human (no tool runs DDL). To gain a throwaway local database, add a service to
+       `docker-compose.yml` and point `DB_HOST` at it.
+
+     With NO spring.datasource at all (no data access, no jdbc module-store) delete the block and write nothing
+     in its place — "an already-running database" would describe one that does not exist. With the docker
+     PROVISIONING database write instead:
+       Start the provisioning database first — the app joins its network:
+       `docker compose -f docker-compose.db.yml up -d --wait` -->
 Standalone, with a local database sidecar instead of an external server:
 
 ```bash
@@ -85,6 +128,8 @@ Dockerfile does `mkdir -p /var/lib/protean/modules && chown` before declaring th
 | `DB_PORT` | `spring.datasource.url` port | `{{DB_PORT_DEFAULT}}` | No |
 | `DB_USER` | `spring.datasource.username` | none | **Yes** |
 | `DB_PASSWORD` | `spring.datasource.password` | none | **Yes** |
+| `WORKER_DB_ADMIN_URL` | `protean.worker.db.admin-url` — the provisioning admin JDBC URL `[OPTIONAL auto-provision]` | a `localhost` URL, wrong in a container | **Yes** |
+| `WORKER_DB_ADMIN_PASSWORD` | `protean.worker.db.admin-password` `[OPTIONAL auto-provision]` | none in a container | **Yes** |
 | `DB_QUERY_URL` / `_USER` / `_PASSWORD` | `amoeba.db-query.datasource.*` — the query tools' own account `[db_query_tools ONLY]` | empty → the `DB_*` account | No (recommended) |
 | `PROTEAN_MODULESTORE_DIR` | `protean.module-store.dir` | `/var/lib/protean/modules` | No |
 | `JAVA_OPTS` | JVM flags | `-XX:MaxRAMPercentage=75.0` | No |
@@ -121,6 +166,33 @@ module store keep the app's own account.
 
 `PROTEAN_MODULESTORE_DIR` is spelled exactly like that. Relaxed binding maps it to `protean.modulestore.dir`,
 whose uniform form equals `protean.module-store.dir`. `PROTEAN_MODULE_STORE_DIR` does **not** match.
+
+<!-- [OPTIONAL auto-provision] Drop this section when protean.worker.db.auto-provision is not on. GENERATOR:
+     keep the vendor's words in the first sentence — MySQL "one database and one account per scope",
+     PostgreSQL "one schema and one role per scope". -->
+### Scope provisioning in a container
+
+`protean.worker.db.auto-provision` needs an **admin** connection to the database server: with it protean creates
+one database (PostgreSQL: one schema) and one account per scope, and hands each worker a URL built from the
+admin URL's host and port. In a container:
+
+- **`WORKER_DB_ADMIN_URL` must name a host the container can reach.** `application.yml`'s fallback says
+  `localhost`, which here is the container itself. The workers inherit the same host, so one value covers both.
+- **With the docker provisioning database** (`docker-compose.db.yml`) that host is the database's container
+  name, reached over its compose network — `docker-compose.yml` joins `{{NAME_KEBAB}}-db_default` as an external
+  network. Start the database first, or compose stops with "network … declared as external, but could not be
+  found". Its port is published on the host's loopback only, which a container cannot use.
+
+⚠ Neither value is checked at startup. protean opens the admin connection at the first deploy into a scope, and
+again **at every restart** to bring the deployed modules back. So a wrong URL or password starts cleanly; the
+first deploy then fails, or after a restart the log says `reconcile: recovered 0/N modules` and every module
+route answers 404 while `/platform/modules` still lists them as `ACTIVE`.
+
+This works for `protean.isolation.mode: worker` — the workers are JVMs inside this container. It does **not**
+work for `container` isolation: that mode starts one Docker container per worker with the `docker` CLI, and this
+image has neither the CLI nor the daemon socket (mounting the socket would make the app equivalent to host root).
+Run `container` isolation on the host path (`./setup.sh`).
+<!-- [/OPTIONAL auto-provision] -->
 
 ### OAUTH_ISSUER_URI is not this app's address
 
@@ -161,6 +233,11 @@ alone.
 
 ## Healthcheck
 
+<!-- [OPTIONAL secured MCP] GENERATOR: without MCP OAuth replace the first sentence and the two bullets about
+     /platform/modules and oauth-authorization-server with:
+       Probes `/` and accepts any HTTP status line — this sample has no protected-resource document to ask for,
+       so it is healthy as soon as it answers HTTP at all.
+     Keep the last bullet (why it is defined in the Dockerfile) and the paragraph on `restart`. -->
 Probes `/.well-known/oauth-protected-resource`, expecting an unauthenticated 200.
 
 - `/platform/modules` cannot be used: `SecurityConfig` chain `@Order(1)` locks `GET /platform/**` behind
@@ -199,4 +276,7 @@ than as a missing schema.
 | Modules vanish after `down -v` | that is what `-v` does — the module-store volume was removed |
 | `Permission denied` writing modules | the volume was created root-owned; the image must `mkdir`+`chown` the mount point |
 | First module deploy fails on the database | the app starts without the DB (Hikari is lazy) — the credentials were wrong all along |
+| First deploy into a scope fails on the admin connection `[OPTIONAL auto-provision]` | `WORKER_DB_ADMIN_URL` / `WORKER_DB_ADMIN_PASSWORD` wrong — nothing checks them at startup |
+| After a restart modules are `ACTIVE` but answer 404 `[OPTIONAL auto-provision]` | the log says `reconcile: recovered 0/N modules`: the admin connection failed during recovery |
+| `network … declared as external, but could not be found` `[OPTIONAL auto-provision]` | the docker provisioning database is not up: `docker compose -f docker-compose.db.yml up -d --wait` |
 | MCP client cannot find the Authorization Server | `authorization-servers` unset, or `scopes-supported` left empty |

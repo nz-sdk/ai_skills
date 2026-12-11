@@ -57,9 +57,18 @@ admin account `{{ADMIN_USER}}` that `application.yml` names under `protean.worke
 
 ## 3. Run the server
 
+<!-- [OPTIONAL container isolation] GENERATOR: with protean.isolation.mode=container and
+     protean.worker.runtime=embed (the default), put `./gradlew bootJar` on the line before `./gradlew run` in the
+     block below and keep the paragraph after it; otherwise delete that paragraph, with this comment. -->
 ```bash
 ./gradlew run
 ```
+
+`container` isolation starts each worker from the exploded bootJar (`build/libs/*-boot.jar`), not from the
+classpath `./gradlew run` uses: without it the first deploy answers `bootJar lookup failed (build/libs). 'gradle
+bootJar' required`. Build it again after changing `build.gradle` or anything under `src/main/resources` — the
+workers do not see the change until then. `./setup.sh` builds it for you.
+<!-- [/OPTIONAL container isolation] -->
 
 Override the HTTP port with `SERVER_PORT` (it drives both `server.port` and the advertised MCP address, so the two
 cannot drift). `./setup.sh` uses the same variable.

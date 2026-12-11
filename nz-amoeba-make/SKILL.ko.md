@@ -964,7 +964,9 @@ Docker 도 필요 없다. 그래서 실패는 기계 탓이 아니라 생성물 
   `./setup.sh --check` 는 검사만 한다. (이것이 마지막으로 생성되는 산출물이다.)
 - (mavenLocal 경로) `cd <protean repo> && ./gradlew publishToMavenLocal`.
 - (DB docker) `docker compose up -d` — 6 단계가 `container` 이상이면 `docker compose -f docker-compose.db.yml up -d`.
-- `./gradlew run` (JDK 21).
+- `./gradlew run` (JDK 21). `container` 격리(embed 런타임)면 그 앞에 `./gradlew bootJar` 를 출력하고 이유를
+  말한다: 워커가 `build/libs/*-boot.jar` 로 뜨므로 그것이 없으면 첫 배포가 `bootJar lookup failed (build/libs).
+  'gradle bootJar' required` 로 실패한다(실측) — `build.gradle` 이나 리소스를 바꾸면 다시 만든다.
 - (MCP) `curl -s localhost:{{PORT}}/platform/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`.
 - 배포된 모듈 엔드포인트를 호출해 본다. 상태는 `curl localhost:{{PORT}}/platform/modules`.
 - (MCP OAuth) 위 두 명령은 URL 뒤에 `-H "Authorization: Bearer $TOKEN"` 을 붙여 출력하고, `TOKEN` 을 어디서

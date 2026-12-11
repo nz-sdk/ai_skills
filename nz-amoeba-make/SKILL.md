@@ -974,7 +974,10 @@ every command byte-for-byte** — a translated or "tidied" command is one the us
   server. `./setup.sh --check` runs the checks only. (This is the final generated artifact.)
 - (mavenLocal path) `cd <protean repo> && ./gradlew publishToMavenLocal`.
 - (DB docker) `docker compose up -d` — at step 6 `container` or above, `docker compose -f docker-compose.db.yml up -d`.
-- `./gradlew run` (JDK 21).
+- `./gradlew run` (JDK 21). With `container` isolation (embed runtime) print `./gradlew bootJar` before it and
+  say why: the workers start from `build/libs/*-boot.jar`, and without it the first deploy answers `bootJar
+  lookup failed (build/libs). 'gradle bootJar' required` (measured) — rebuild it after changing `build.gradle`
+  or resources.
 - (MCP) `curl -s localhost:{{PORT}}/platform/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`.
 - Hit a deployed module endpoint; `curl localhost:{{PORT}}/platform/modules` for state.
 - (MCP OAuth) print both commands above with `-H "Authorization: Bearer $TOKEN"` after the URL, and say where

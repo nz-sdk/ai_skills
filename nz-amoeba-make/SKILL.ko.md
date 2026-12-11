@@ -422,7 +422,23 @@ inert 이므로 하나도 묻지 않는다. `scopes` 를 비워 답하면 `[defa
   `container`: **경고**한다. protean 은 워커마다 `docker` CLI 로 컨테이너를 띄우는데, 이미지에는 CLI 도 데몬
   소켓도 없다(소켓을 마운트하면 앱이 호스트 root 와 같아진다). 이미지는 그대로 빌드되고 앱도 기동하지만 모듈
   배포가 실패한다. 이 조합은 호스트 경로(`./setup.sh`)에서만 동작한다 — 여기서도, README 에서도 그렇게 말한다.
-  `worker` 격리는 이미지 안에서 문제없다: 워커가 같은 컨테이너 안의 JVM 이다(실측).
+  `worker` 격리는 이미지 안에서 문제없다: 워커가 같은 컨테이너 안의 JVM 이다(실측) — 단 classpath 에 Spring
+  Security 가 있으면 `application-worker.yml` 이 함께 있어야 한다(다음 규칙).
+- **워커는 `SecurityConfig` 를 물려받지 않는다** — `worker` 나 `container` 격리에 `worker.runtime=embed`(기본값)
+  이면 protean 은 워커를 자기 런처(`ProteanWorkerLauncher` → `@EnableAutoConfiguration`, 컴포넌트 스캔 없음)로
+  이 앱의 classpath 위에 `worker` 프로필로 띄운다. 그 classpath 에 Spring Security 가 있으면 — MCP OAuth 나
+  `authorizer` capability — starter 는 따라오고 `SecurityConfig` 는 따라오지 않아서, Boot 기본 체인이 protean 의
+  준비 확인(`GET /__admin/health`)에 401 을 주고 **모든 모듈 배포가** `worker health timeout: port N` 으로 실패한다.
+  앱은 기동하고 스모크도 모두 통과한다(0.0.2 실측). 이 조합이면 `templates/application-worker.yml.template` 으로
+  `src/main/resources/application-worker.yml` 을 쓴다 — `worker` 프로필에서만 security 자동설정을 끈다 — 그리고
+  `ConfigMatchesSelectionTest` 의 그 테스트를 남긴다. 묻지 않는다. (그 파일로 실측: 배포가 `ACTIVE` 까지 가고,
+  워커는 `/platform/**` 를 내지 않으며, 재기동 뒤 모듈이 돌아온다.)
+- **워커 제어 호출은 서명한다** — `isolation.mode` 가 worker 나 container 이면 `protean.worker.admin-auth.enabled:
+  true` 를 쓴다(`application.yml.template` 의 블록. 묻지 않고 단언한다). 워커는 모든 인터페이스에서 듣고 — 같은
+  네트워크의 다른 컨테이너가 닿는다 — 그 `/__admin/deploy` 는 받은 것을 컴파일한다. 이 키를 켜면 protean 이 자기
+  호출에 서명하고, 워커는 health 확인을 뺀 서명 없는 `/__admin` 호출에 모두 401 을 준다(실측).
+  `application-worker.yml` 이 워커에서 Spring Security 를 뺀 뒤 워커를 지키는 것이 이것이다. worker/container
+  격리에서 `false` 는 **차단**한다. in-process 에는 쓰지 않는다(워커가 없다).
 - **auto-provision = SCOPE 모델 (worker/container 전용)** — `protean.worker.db.auto-provision=true` 는
   `isolation.mode` ∈ {worker, container} 를 요구한다. in-process 에서는 **차단**한다. `worker.db.dialect` ∈
   {mysql, postgresql, <custom id>} + admin 자격증명이 필요하다(MySQL 은 CREATE DATABASE/USER + GRANT, Postgres 는
@@ -837,6 +853,9 @@ infra 가 선택을 따르게 하는 셋:
   그것이 JDK 21 없는 머신에 JDK 21 을 프로비저닝한다. 빠지면 `setup.sh` 의 JDK 21 사전점검이, 하필 그
   resolver 가 존재하는 이유인 fresh-clone 상황에서 실패한다.
 - **`README.md`**(템플릿에서 — 선택된 capability 를 나열), **`.gitignore`**, **`Application.java`**.
+- **`application-worker.yml`**(classpath 에 Spring Security + `worker`/`container` 격리에 `worker.runtime=embed`)
+  — `templates/application-worker.yml.template` 에서 `src/main/resources/` 로. 8 단계 「워커는 `SecurityConfig` 를
+  물려받지 않는다」. README 의 Layout 줄과 Security 문단(`[OPTIONAL worker security-off]`)이 함께 간다.
   README 템플릿은 가장 많이 고른 구성을 기준으로 쓰여 있고, 무엇을 빼거나 고쳐 쓸지는 주석이 표시한다
   (`[OPTIONAL docker DB]`, RCE 경고 두 판, `[auto-provision ONLY]`, `[data_access ONLY]`, tests gate 문장,
   `Layout`, capability 별 블록). 전부 적용한다 — 이 프로젝트에 없는 데이터베이스 · 게이트 · 파일을 다루는 절이
@@ -879,8 +898,11 @@ infra 가 선택을 따르게 하는 셋:
   일치하는지 단언하며, 서버를 기동하지 않는다.
   "선택된"은 **파일에 쓴** 키라는 뜻이다: 라이브러리 기본값 그대로인 키는 쓰지도 단언하지도 않는다(기본 gate
   프로필은 `protean.gate.*` 를 쓰지 않고, 체크하지 않은 `allow-destroy` 도 쓰지 않는다). 반대로 템플릿이나
-  `emit` 이 강제하는 키 — `isolation.mode`, `bridge.auth-enabled` — 는 둘 다 한다. 리스트 값은 리스트로
-  단언한다(`java.util.List.of(…)`, 템플릿의 예시 참고).
+  `emit` 이 강제하는 키 — `isolation.mode`, `bridge.auth-enabled`, worker/container 격리면
+  `worker.admin-auth.enabled` — 는 둘 다 한다. 리스트 값은 리스트로 단언한다(`java.util.List.of(…)`, 템플릿의
+  예시 참고). 템플릿의 `workerProfileSwitchesSpringSecurityOff` 테스트는 `application-worker.yml` 을 쓸 때만 남기고
+  아니면 지운다: exclude 이름이 모두 해석되는지 못박는다. Boot 는 철자가 틀린 이름을 말없이 건너뛰고, 그러면
+  401 이 돌아온다(실측).
   (MCP 표면을 보호하면 `ResourceServerOnlyTest` 도 함께 나간다 — 9 단계의 `test_fragment` 항목 참고.)
 
 ### 10. 테스트를 실행하고, 실행 명령을 출력한다

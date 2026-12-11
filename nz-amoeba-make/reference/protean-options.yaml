@@ -320,6 +320,12 @@ groups:
           crash-isolated (no bootJar: the embed runtime starts workers from this app's own java.class.path);
           container = one hardened Docker container per worker (needs Docker, and — embed runtime — a bootJar
           with the `boot` classifier, which protean explodes and mounts).
+        note: >-
+          Under the embed runtime both start each worker from protean's own launcher (ProteanWorkerLauncher —
+          @EnableAutoConfiguration, no component scan) on this app's classpath, with profile `worker`. With Spring
+          Security on that classpath (secured_mcp or authorizer) the workers get Boot's default chain and no
+          SecurityConfig, so every deploy fails with "worker health timeout" (measured) — the generator writes
+          application-worker.yml and protean.worker.admin-auth.enabled (SKILL.md step 8).
         # worker/container CANNOT inject host beans → data-access forces in-process.
 
   module:
@@ -659,7 +665,16 @@ groups:
         type: boolean
         default: false
         advanced: true
-        desc: Require auth on mutating /__admin/* worker calls (hardens the container track).
+        desc: >-
+          Require auth on a worker's /__admin/* calls. On, the host generates a secret per run (leave the secret
+          unset), hands it to every worker it spawns and signs its own calls; a worker then answers every unsigned
+          /__admin call except GET /__admin/health with 401 (measured on 0.0.2: deploy, undeploy, bindings).
+        emit: >-
+          ALWAYS write `protean.worker.admin-auth.enabled: true` when isolation.mode is worker or container (the
+          block in templates/application.yml.template; never asked; asserted in ConfigMatchesSelectionTest). A
+          worker listens on every interface and its /__admin/deploy compiles what it is sent, and
+          application-worker.yml, which switches Spring Security off inside workers, relies on this key — step 8,
+          "worker control calls are signed". Do not write it for in-process isolation (no worker exists).
       - key: protean.worker.admin-auth.secret
         type: string
         default: ""

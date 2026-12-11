@@ -28,6 +28,8 @@ fills from the option/vendor specs.
 
 - `build.gradle.template` · `settings.gradle.template` · `Application.java.template` — core project.
 - `application.yml.template` — **minimal base**; the engine injects the selected `protean.*` keys + datasource.
+- `application-worker.yml.template` — the `worker` profile: switches Spring Security's auto-configuration off inside
+  protean's worker JVMs. Written only with Spring Security on the classpath + `worker`/`container` isolation.
 - `README.md.template` — the generated sample's README. `gitignore.template` → write as `.gitignore`.
 - `setup.sh.template` — the final artifact: a Linux/Ubuntu install-and-run script (preflight env/prereq checks →
   DB up → server run) generated as `setup.sh` (chmod +x). Placeholders `{{IS_SNAPSHOT}}`, `{{HAS_DB_DOCKER}}`,

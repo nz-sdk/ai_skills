@@ -418,6 +418,13 @@ scope writes, consumer tools — needs `mcp.admin`.
 authorizer allows every action — so a token carrying just `mcp.read` can deploy, update and delete modules.
 Regenerate with the `authorizer` capability (a per-action policy) before anyone but you can obtain a token.
 
+<!-- [OPTIONAL worker security-off] Keep this paragraph only when application-worker.yml was written. -->
+**Workers run without Spring Security — on purpose.** Under `worker`/`container` isolation protean starts each
+worker from its own launcher, so `SecurityConfig` is not in it. `application-worker.yml` switches the security
+auto-configuration off there, and `protean.worker.admin-auth` makes every `/__admin` call to a worker carry a
+per-run secret instead. Without that file every deploy fails with `worker health timeout` — the workers answer
+protean's readiness probe with 401 while the app itself looks healthy. A worker serves no `/platform/**`.
+
 <!-- [OPTIONAL secured MCP] When protean.mcp.authorization.resource is NOT set, delete this whole section AND
      the RCE warning above it must instead say the surface is OPEN — a local demo only. Do not leave a Security
      section describing protection that was not generated. -->
@@ -578,5 +585,6 @@ prototype/{{NAME}}/
     ├── main/java/{{PKG_PATH}}/Application.java   # plain @SpringBootApplication (no Protean code)
     ├── main/java/{{PKG_PATH}}/support/           # base types and hooks every sample gets
     ├── main/resources/application.yml            # selected protean.* config
+    ├── main/resources/application-worker.yml     # (worker/container isolation + Spring Security) the workers' profile
     └── test/java/{{PKG_PATH}}/                   # ConfigMatchesSelectionTest + the tests of what was generated
 ```

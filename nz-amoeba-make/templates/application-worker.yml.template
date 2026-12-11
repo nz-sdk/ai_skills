@@ -1,0 +1,35 @@
+# GENERATOR (this paragraph, down to the empty `#` line, is for you — delete it from the generated file):
+# [OPTIONAL worker security-off] write this file as src/main/resources/application-worker.yml only when BOTH hold:
+#   - Spring Security is on the classpath — MCP OAuth (protean.mcp.authorization.resource) or the `authorizer`
+#     capability;
+#   - protean.isolation.mode is worker or container, with protean.worker.runtime=embed (the default).
+# Otherwise do not write it, and delete the matching test in ConfigMatchesSelectionTest. application.yml then
+# carries protean.worker.admin-auth.enabled: true — this file relies on it. SKILL.md step 8, "workers do not
+# inherit SecurityConfig".
+#
+# Profile `worker` — read only by the worker JVMs protean spawns. This app never activates it: `worker` is the
+# profile protean reserves for its workers.
+#
+# ★ WHY THIS FILE EXISTS. A worker starts from protean's own launcher (ProteanWorkerLauncher → ProteanApplication:
+#   @EnableAutoConfiguration, no component scan) on THIS app's classpath. The Spring Security starters come along,
+#   SecurityConfig does not, so Spring Boot's default chain puts every worker endpoint behind authentication.
+#   protean's readiness probe (GET /__admin/health, no credentials) then gets 401, and every module deploy ends in
+#   "worker health timeout: port N" — while the app itself starts and passes its smokes (measured).
+#
+# ★ WHY A WORKER NEEDS NO SPRING SECURITY OF ITS OWN.
+#   - Its control calls (/__admin/deploy, …) are signed: application.yml turns on protean.worker.admin-auth, so
+#     protean generates a secret per run, hands it to each worker, and the worker rejects every unsigned /__admin
+#     call except the health probe with 401 (measured, from another container on the same network too).
+#   - It serves no /platform/** — protean registers the MCP transport and the admin REST only on a non-worker host.
+#   - Module traffic reaches it through the host's reverse proxy, i.e. after the host's own filter chain.
+#
+# These four classes ship in spring-boot-autoconfigure itself, so the list is valid with and without the OAuth2
+# starter. Boot skips an excluded name it cannot find WITHOUT a word, so a misspelling would bring the 401 back in
+# silence — ConfigMatchesSelectionTest pins that every name resolves.
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration
+      - org.springframework.boot.autoconfigure.security.servlet.SecurityFilterAutoConfiguration
+      - org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+      - org.springframework.boot.autoconfigure.security.oauth2.resource.servlet.OAuth2ResourceServerAutoConfiguration

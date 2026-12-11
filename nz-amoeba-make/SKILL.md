@@ -420,7 +420,26 @@ Check, and fix or stop on each:
   the CLI nor the daemon socket (mounting the socket would make the app equivalent to host root). The image
   still builds and the app still starts; module deploys fail. That combination runs on the host path
   (`./setup.sh`) only — say so here and in the README. `worker` isolation is fine in the image: its workers
-  are JVMs inside the same container (measured).
+  are JVMs inside the same container (measured) — with Spring Security on the classpath, only together with
+  `application-worker.yml` (next rule).
+- **workers do not inherit `SecurityConfig`** — under `worker` or `container` isolation with
+  `worker.runtime=embed` (the default) protean starts each worker from its own launcher
+  (`ProteanWorkerLauncher` → `@EnableAutoConfiguration`, no component scan) on this app's classpath, with profile
+  `worker`. When Spring Security is on that classpath — MCP OAuth or the `authorizer` capability — the starters
+  come along and `SecurityConfig` does not, so Boot's default chain answers protean's readiness probe
+  (`GET /__admin/health`) with 401 and **every module deploy fails** with `worker health timeout: port N`, while
+  the app starts and passes every smoke (measured on 0.0.2). For that combination write
+  `src/main/resources/application-worker.yml` from `templates/application-worker.yml.template` — it switches the
+  security auto-configuration off for the `worker` profile only — and keep its test in
+  `ConfigMatchesSelectionTest`. Never asked. (Measured with the file: the deploy reaches `ACTIVE`, the worker
+  serves no `/platform/**`, and the module comes back after a restart.)
+- **worker control calls are signed** — `protean.worker.admin-auth.enabled: true` is written whenever
+  `isolation.mode` is worker or container (the block in `application.yml.template`; never asked; asserted). A
+  worker listens on every interface — another container on the same network reaches it — and its
+  `/__admin/deploy` compiles what it is sent. With the key on, protean signs its own calls and a worker answers
+  every unsigned `/__admin` call except the health probe with 401 (measured). It is what guards a worker once
+  `application-worker.yml` has taken Spring Security out of it. **Block** `false` with worker/container
+  isolation; do not write it for in-process (no worker exists).
 - **auto-provision = the SCOPE model (worker/container-only)** — `protean.worker.db.auto-provision=true` requires
   `isolation.mode` ∈ {worker, container}; **block** it for in-process. It requires `worker.db.dialect` ∈
   {mysql, postgresql, <custom id>} + admin creds (CREATE DATABASE/USER + GRANT for MySQL, CREATE SCHEMA/ROLE for
@@ -846,6 +865,10 @@ Engine:
   (`[OPTIONAL docker DB]`, the two RCE warnings, `[auto-provision ONLY]`, `[data_access ONLY]`, the tests-gate
   sentence, `Layout`, and the per-capability blocks). Apply every one — a section about a database, a gate or a
   file this project does not have is the most common thing a generated README gets wrong.
+- **`application-worker.yml`** (Spring Security on the classpath + `worker`/`container` isolation with
+  `worker.runtime=embed`) — from `templates/application-worker.yml.template` into `src/main/resources/`. Step 8,
+  "workers do not inherit `SecurityConfig`". The README's Layout line and its Security paragraph
+  (`[OPTIONAL worker security-off]`) go with it.
 - **`docs/api-compatibility.md`** (when `interface_spec_validator` is selected) — copy the repo-level
   [reference/api-compatibility.md](../reference/api-compatibility.md) into the project as that file, as the policy
   document itself asks, and point the README's "Changing a deployed module" section at it. Leave its "정할 것"
@@ -886,8 +909,11 @@ Engine:
   `application.yml` and asserts it matches the selection — it does not start the server.
   "Selected" means **written**: a key left at its library default is neither written nor asserted (a default
   gate profile writes no `protean.gate.*`; an unchecked `allow-destroy` is not written), while a key the
-  templates or an `emit` force — `isolation.mode`, `bridge.auth-enabled` — is both. A list value is asserted as
-  a list (`java.util.List.of(…)`, see the template's example).
+  templates or an `emit` force — `isolation.mode`, `bridge.auth-enabled`, and with worker/container isolation
+  `worker.admin-auth.enabled` — is both. A list value is asserted as a list (`java.util.List.of(…)`, see the
+  template's example). Keep the template's `workerProfileSwitchesSpringSecurityOff` test exactly when
+  `application-worker.yml` is written, delete it otherwise: it pins that every excluded name resolves, because
+  Boot skips a misspelt one without a word and the 401 comes back (measured).
 
 ### 10. Run the tests, then print the run commands
 **Run the generated test suite before you hand over — it is the one command this skill executes.** Everything

@@ -57,6 +57,7 @@ class ConfigMatchesSelectionTest {
         //   assertEquals(false, cfg.get("protean.gate.review-enabled"));
         //   assertEquals(200, cfg.get("protean.trace.capacity"));
         //   assertEquals("in-process", cfg.get("protean.isolation.mode"));
+        //   assertEquals(true, cfg.get("protean.worker.admin-auth.enabled"));  // forced with worker/container isolation
         //   assertEquals(java.util.List.of("tenant_a", "tenant_b"), cfg.get("protean.worker.db.scopes"));  // a list
         //   assertEquals(true, cfg.get("amoeba.skeleton.service-interface"));  // capability-owned, always asserted
     }
@@ -70,6 +71,43 @@ class ConfigMatchesSelectionTest {
         //   assertDoesNotThrow(() -> Class.forName("{{PKG}}.support.BaseService"));        // common-support
         // (no fragments selected → this test is a no-op assertion below)
         assertDoesNotThrow(() -> {});
+    }
+
+    /**
+     * Worker JVMs and Spring Security. GENERATOR: [OPTIONAL worker security-off] keep this test only when
+     * application-worker.yml was written (SKILL.md step 8, "workers do not inherit SecurityConfig"); otherwise
+     * delete it together with this comment.
+     *
+     * <p>protean starts each worker from its own launcher — no component scan, so no SecurityConfig — on this app's
+     * classpath. application-worker.yml switches the security auto-configuration off for those JVMs; without it
+     * Spring Boot's default chain answers protean's readiness probe with 401 and every deploy fails with "worker
+     * health timeout". Boot skips an excluded name it cannot find without a word, so every name must resolve — a
+     * misspelling would bring the 401 back in silence. The workers' /__admin calls are then guarded by
+     * protean.worker.admin-auth, which is why that key is checked here too.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void workerProfileSwitchesSpringSecurityOff() throws Exception {
+        try (InputStream in = ConfigMatchesSelectionTest.class.getResourceAsStream("/application-worker.yml")) {
+            assertNotNull(in, "application-worker.yml must be on the classpath");
+            Map<String, Object> flat = new HashMap<>();
+            flatten("", new Yaml().load(in), flat);
+            java.util.List<String> exclude = (java.util.List<String>) flat.get("spring.autoconfigure.exclude");
+            assertNotNull(exclude, "application-worker.yml must set spring.autoconfigure.exclude");
+            for (String name : exclude) {
+                assertDoesNotThrow(() -> Class.forName(name), name + " does not resolve — Boot would skip it");
+            }
+            for (String name : java.util.List.of(
+                    "org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration",
+                    "org.springframework.boot.autoconfigure.security.servlet.SecurityFilterAutoConfiguration",
+                    "org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration",
+                    "org.springframework.boot.autoconfigure.security.oauth2.resource.servlet.OAuth2ResourceServerAutoConfiguration")) {
+                org.junit.jupiter.api.Assertions.assertTrue(exclude.contains(name),
+                        name + " must be excluded for the worker profile");
+            }
+        }
+        assertEquals(true, config().get("protean.worker.admin-auth.enabled"),
+                "the workers' /__admin calls rely on protean.worker.admin-auth");
     }
 
     /**

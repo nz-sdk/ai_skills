@@ -139,6 +139,23 @@ curl -s localhost:{{PORT}}/platform/mcp -H "Authorization: Bearer $TOKEN" -H 'Co
   }}'
 ```
 
+<!-- [authorizer without MCP OAuth] GENERATOR: keep the paragraph and the command below only with the
+     `authorizer` capability and NO protean.mcp.authorization.resource (the fourth warning above); otherwise
+     delete both, with this comment. Under auto-provision add `"scope":"<a seed scope>"` right after
+     `"controllerFqcn"`, as in the MCP example. -->
+In this sample the MCP call above is refused. To watch the module run, send the same module to the REST admin
+API, which checks nothing — the open door the warning above is about, so keep it to this local demo. `sources`
+and `tests` map each class's FQCN to its source; the answer is `201` with `"desiredState":"ACTIVE"`.
+
+```bash
+curl -s -X POST localhost:{{PORT}}/platform/modules -H 'Content-Type: application/json' -d '{
+  "id":"hello","version":"1","controllerFqcn":"gen.HelloController","componentFqcns":["gen.HelloController"],
+  "sources":{"gen.HelloController":"package gen;\nimport org.springframework.web.bind.annotation.*;\n@RestController\npublic class HelloController {\n  public static String up(String s){ return s.toUpperCase(); }\n  @GetMapping(\"/hello\")\n  public String hello(@RequestParam(defaultValue=\"world\") String name){ return \"hello \"+up(name); }\n}\n"},
+  "tests":{"gen.HelloTest":"package gen;\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.assertEquals;\nclass HelloTest {\n  @Test void up(){ assertEquals(\"HI\", HelloController.up(\"hi\")); }\n}\n"}
+}'
+```
+<!-- [/authorizer without MCP OAuth] -->
+
 <!-- [auto-provision ONLY] Drop this section when protean.worker.db.auto-provision is not on.
      GENERATOR: fill `<seed scopes>` with protean.worker.db.scopes, and write the vendor's words — MySQL: one
      DATABASE + account per scope; PostgreSQL: one SCHEMA + role per scope, inside database `{{DB}}`. Keep the

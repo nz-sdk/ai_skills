@@ -536,7 +536,8 @@ Check, and fix or stop on each:
   every caller arrives as `caller == null`, so the fragment's `DEPLOY`/`UPDATE`/`DELETE`/`APPROVE` branch denies
   them all and module deployment over MCP stops working — `[PERMISSION_DENIED] authentication with an mcp.*
   scope is required for DEPLOY` (measured), while the REST admin API under `/platform/**` checks nothing at all.
-  The README says both (its fourth warning). Offer the two ways out — add authentication (set
+  The README says both (its fourth warning) and shows the REST deploy a local demo can use. Offer the two ways
+  out — add authentication (set
   `mcp.authorization.resource`, which forces the issuer prompt), or relax `authorize()` to `Decision.allow()` for
   a local demo. Warning, not blocking: "deny everything" is a legitimate safe default for a local sample.
 - **authentication without an authorizer** — if MCP OAuth is on (`mcp.authorization.resource` set) but the
@@ -643,6 +644,8 @@ Engine:
   collected `build_deps` (e.g. jdbc + vendor driver, networknt for strict-schema, security for OAuth). Keep the
   `module_classpath` deps in the template's **separate `[module-facing host classpath]` block**, not mixed into
   the host app's list — the reader must be able to tell "this app uses it" from "a deployed module imports it".
+  When no entry beyond `rest_mvc` is selected, keep the block's header and end it with one line saying this
+  selection adds nothing beyond `spring-boot-starter-web` above.
   Write every module-facing dep as `implementation` (never `compileOnly` — it would not reach `java.class.path`).
   For
   `isolation.mode=container` **with `worker.runtime=embed`**, uncomment `tasks.named('bootJar') { archiveClassifier
@@ -797,13 +800,15 @@ Engine:
     **no MCP OAuth** — nothing is advertised: there is no `protean.mcp.authorization.resource`, no discovery
     document and no `OAUTH_ISSUER_URI`. A comment that explains a value through them ("the advertised address",
     "discovery hands MCP clients…", "unlike `OAUTH_ISSUER_URI`…", "`SecurityConfig`…") is reworded to what is
-    left — `SERVER_PORT` is the bind port and the published port — or loses that clause. `SERVER_HOST` stays
+    left — `SERVER_PORT` is the bind port and the published port — or loses that clause. A sentence that names
+    them as the way to ADD protection stays — the `authorizer` fragment's header and PRECONDITION, the README's
+    fourth warning: it tells the reader what to regenerate with, not how this sample works. `SERVER_HOST` stays
     in every file; where a comment calls it the advertised hostname, say that nothing in an unsecured sample
     reads it.
     **These rewordings stop at a run-time branch.** `setup.sh` and `ci.yml` serve both selections from one
     file, so the branch this project does not take stays as written, code and comments alike (the
     `OAUTH_ISSUER_URI` check in `setup.sh`, the secured smokes in `ci.yml`). Reword only comments on values
-    that are live in this project.
+    that are live in this project — and the `SERVER_HOST` sentence above wherever it sits outside such a branch.
   - **Drop every `[db_query_tools ONLY]` block when that capability is not selected** — `env.example.template`,
     `docker-compose.app.yml.template` and `docs/docker.md.template` carry one each, like the README's.
   - **★ PRUNE EVERY `[OPTIONAL local-db]` BLOCK WHEN NO OVERLAY IS EMITTED.** `docker-compose.local-db.yml` is
@@ -931,7 +936,8 @@ Engine:
   a real secret; a docker fallback, `${WORKER_DB_ADMIN_PASSWORD:{{ADMIN_PW}}}`, is a generated throwaway and is
   asserted as written), `<<fragment-checks>>` with a
   `Class.forName` check per selected fragment, and `<<module-classpath-checks>>` with one `Class.forName` per
-  selected `module_classpath` entry (the representative FQCN each entry documents). That last block is the only
+  selected `module_classpath` entry (the representative FQCN each entry documents; an entry left at its
+  `default: true`, like `rest_mvc`, counts as selected). That last block is the only
   automated guard on module-facing deps — without it a missing jar surfaces at the FIRST DEPLOY as a module
   compile error. `build.gradle` already adds `testImplementation spring-boot-starter-test`. This test loads
   `application.yml` and asserts it matches the selection — it does not start the server.
@@ -1000,7 +1006,9 @@ every command byte-for-byte** — a translated or "tidied" command is one the us
   401, which reads as a broken server. Print `export OAUTH_ISSUER_URI=<the issuer typed in step 8>` before
   `./gradlew run`: the typed value is in no file (`application.yml` reads `${OAUTH_ISSUER_URI}`, no fallback).
 - (`authorizer` without MCP OAuth) say that the MCP deploy is refused — `PERMISSION_DENIED`, the policy sees no
-  token — and that `/platform/**` REST is open to anyone who reaches the port.
+  token — and that `/platform/**` REST is open to anyone who reaches the port. Print the README's REST deploy
+  (`curl -s -X POST localhost:{{PORT}}/platform/modules …`) as the way to watch a module run in this local demo;
+  `tools/list` still answers — it is not an action the policy decides (measured).
 - `./gradlew test` again after any change — the suite step 10 just ran (and its result, in one line).
 - **(step 6 ≥ `container`) the container path**, printed as its own short block:
   ```

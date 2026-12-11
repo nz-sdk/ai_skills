@@ -75,7 +75,8 @@ The MCP adapter is an **RCE surface** (it compiles and hot-loads submitted sourc
 | **override built-in tool** | same-name `McpTool` bean, or `McpDispatcher.registerTool()` | Replace one of the 21 built-ins (e.g. wrap `protean.module_metrics`). Delegate to keep real behavior | ①④ |
 
 `McpTool` collection: `McpDispatcher` builds `Map<name, McpTool>` (last-write-wins → same name replaces). Every
-call routes through `ModuleActionAuthorizer`; validated by `SchemaValidator` when `strict-schema=true`.
+`tools/call` routes through `ModuleActionAuthorizer` (`tools/list` does not — it answers with no caller at all,
+measured on 0.0.2); validated by `SchemaValidator` when `strict-schema=true`.
 
 ### Built-in MCP tools (override targets) — 21
 

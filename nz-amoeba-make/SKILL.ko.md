@@ -533,7 +533,7 @@ inert 이므로 하나도 묻지 않는다. `scopes` 를 비워 답하면 `[defa
   **경고**한다: 모든 호출자가 `caller == null` 로 도착하므로 프래그먼트의 `DEPLOY`/`UPDATE`/`DELETE`/`APPROVE`
   분기가 전부 거부하고, MCP 로는 모듈을 배포할 수 없다 — `[PERMISSION_DENIED] authentication with an mcp.* scope
   is required for DEPLOY`(실측). 반면 `/platform/**` 의 REST 관리 API 는 아무것도 검사하지 않는다. README 가 둘 다
-  말한다(네 번째 경고문). 두 가지 탈출구를 제시한다 — 인증을 붙이거나
+  말하고(네 번째 경고문) 로컬 데모가 쓸 REST 배포 명령을 보여 준다. 두 가지 탈출구를 제시한다 — 인증을 붙이거나
   (`mcp.authorization.resource` 를 설정하면 issuer 프롬프트가 강제된다), 로컬 데모라면 `authorize()` 를
   `Decision.allow()` 로 완화한다. 차단이 아니라 경고다: "전부 거부"는 로컬 샘플에서 정당한 안전 기본값이다.
 - **인증은 있는데 authorizer 가 없다** — MCP OAuth 를 켰는데(`mcp.authorization.resource` 설정) `authorizer`
@@ -641,6 +641,8 @@ infra 가 선택을 따르게 하는 셋:
   `build_deps` 를 각각 더한다(예: jdbc + 벤더 드라이버, strict-schema 용 networknt, OAuth 용 security).
   `module_classpath` 의존성은 템플릿의 **별도 `[module-facing host classpath]` 블록**에 유지하고, 호스트 앱의
   목록에 섞지 말 것 — 읽는 사람이 "이 앱이 쓰는 것"과 "배포된 모듈이 import 하는 것"을 구별할 수 있어야 한다.
+  `rest_mvc` 말고 고른 엔트리가 없으면 블록 머리말은 두고, 이 선택은 위의 `spring-boot-starter-web` 말고 더하는
+  것이 없다는 한 줄로 끝낸다.
   모듈 대면 의존성은 전부 `implementation` 으로 쓴다(`compileOnly` 는 절대 안 된다 — `java.class.path` 에
   오르지 않는다).
   `isolation.mode=container` **이면서 `worker.runtime=embed`** 일 때는
@@ -796,11 +798,14 @@ infra 가 선택을 따르게 하는 셋:
     **MCP OAuth 없음** — 광고되는 것이 없다: `protean.mcp.authorization.resource` 도, discovery 문서도,
     `OAUTH_ISSUER_URI` 도 없다. 그것들로 값을 설명하는 주석("the advertised address", "discovery hands MCP
     clients…", "unlike `OAUTH_ISSUER_URI`…", "`SecurityConfig`…")은 남는 사실 — `SERVER_PORT` 는 바인드 포트이자
-    게시 포트다 — 로 고쳐 쓰거나 그 구절을 뺀다. `SERVER_HOST` 는 모든 파일에 그대로 둔다. 주석이 그것을
+    게시 포트다 — 로 고쳐 쓰거나 그 구절을 뺀다. 그것들을 보호를 **더하는** 방법으로 말하는 문장은 남긴다 —
+    `authorizer` fragment 의 머리 주석과 PRECONDITION, README 의 네 번째 경고문: 이 샘플이 어떻게 도는지가 아니라
+    무엇으로 다시 생성할지를 알려 준다. `SERVER_HOST` 는 모든 파일에 그대로 둔다. 주석이 그것을
     광고되는 hostname 이라고 부르는 곳에는, 보호되지 않은 샘플에서는 아무것도 그 값을 읽지 않는다고 적는다.
     **이 고쳐 쓰기는 실행 시점 분기 앞에서 멈춘다.** `setup.sh` 와 `ci.yml` 은 한 파일로 두 선택을 모두
     처리하므로, 이 프로젝트가 타지 않는 분기는 코드와 주석 모두 그대로 둔다(`setup.sh` 의 `OAUTH_ISSUER_URI`
-    검사, `ci.yml` 의 보호된 구성용 스모크). 이 프로젝트에서 살아 있는 값의 주석만 고친다.
+    검사, `ci.yml` 의 보호된 구성용 스모크). 이 프로젝트에서 살아 있는 값의 주석만 고친다
+    — 위 `SERVER_HOST` 문장은 그런 분기 밖에 있으면 예외로 고친다.
   - **`db_query_tools` 를 고르지 않았다면 `[db_query_tools ONLY]` 블록을 모두 지운다** — README 처럼
     `env.example.template`, `docker-compose.app.yml.template`, `docs/docker.md.template` 에 하나씩 있다.
   - **★ 오버레이를 만들지 않았다면 `[OPTIONAL local-db]` 블록을 모두 지운다.** `docker-compose.local-db.yml` 은
@@ -922,7 +927,8 @@ infra 가 선택을 따르게 하는 셋:
   원문을 읽으므로 간접화를 못박을 뿐 실제 secret 을 담지 않는다. docker fallback
   `${WORKER_DB_ADMIN_PASSWORD:{{ADMIN_PW}}}` 은 생성된 일회용 값이며 쓴 그대로 단언한다), `<<fragment-checks>>` 에는 선택된
   fragment 마다 `Class.forName` 확인 한 줄, `<<module-classpath-checks>>` 에는 선택된 `module_classpath` 엔트리마다
-  `Class.forName` 한 줄(각 엔트리가 문서화한 대표 FQCN)을 채운다. 마지막 블록이 모듈 대면 의존성에 대한 유일한
+  `Class.forName` 한 줄(각 엔트리가 문서화한 대표 FQCN. `rest_mvc` 처럼 `default: true` 로 둔 엔트리도 선택된
+  것이다)을 채운다. 마지막 블록이 모듈 대면 의존성에 대한 유일한
   자동 방어선이다 — 없으면 jar 누락이 **첫 배포**에서 모듈 컴파일 에러로만 드러난다. `build.gradle` 은 이미
   `testImplementation spring-boot-starter-test` 를 추가한다. 이 테스트는 `application.yml` 을 로드해 선택과
   일치하는지 단언하며, 서버를 기동하지 않는다.
@@ -990,7 +996,9 @@ Docker 도 필요 없다. 그래서 실패는 기계 탓이 아니라 생성물 
   보인다. `./gradlew run` 앞에 `export OAUTH_ISSUER_URI=<8 단계에서 입력한 issuer>` 를 출력한다: 입력한 값은 어느
   파일에도 없다(`application.yml` 은 fallback 없는 `${OAUTH_ISSUER_URI}` 를 읽는다).
 - (MCP OAuth 없는 `authorizer`) MCP 배포는 거부된다고 — `PERMISSION_DENIED`, 정책이 토큰을 보지 못한다 —, 그리고
-  `/platform/**` REST 는 포트에 닿는 누구에게나 열려 있다고 말한다.
+  `/platform/**` REST 는 포트에 닿는 누구에게나 열려 있다고 말한다. README 의 REST 배포 명령(`curl -s -X POST
+  localhost:{{PORT}}/platform/modules …`)을 이 로컬 데모에서 모듈이 도는 것을 보는 방법으로 출력한다.
+  `tools/list` 는 정책이 판정하는 동작이 아니라 그대로 답한다(실측).
 - 바꾼 뒤에는 `./gradlew test` 를 다시 — 10 단계가 방금 돌린 스위트다(그 결과를 한 줄로 함께).
 - **(6 단계 ≥ `container`) 컨테이너 경로**를 별도의 짧은 블록으로 출력한다:
   ```

@@ -1,7 +1,8 @@
 # GENERATOR (this paragraph, down to the empty `#` line, is for you — delete it from the generated file):
 # [OPTIONAL worker security-off] write this file as src/main/resources/application-worker.yml only when BOTH hold:
-#   - Spring Security is on the classpath — MCP OAuth (protean.mcp.authorization.resource) or the `authorizer`
-#     capability;
+#   - MCP OAuth is on (protean.mcp.authorization.resource), which puts spring-boot-starter-security on the
+#     classpath. The `authorizer` capability alone brings only spring-security-core — no filter chain, nothing to
+#     switch off;
 #   - protean.isolation.mode is worker or container, with protean.worker.runtime=embed (the default).
 # Otherwise do not write it, and delete the matching test in ConfigMatchesSelectionTest. application.yml then
 # carries protean.worker.admin-auth.enabled: true — this file relies on it. SKILL.md step 8, "workers do not

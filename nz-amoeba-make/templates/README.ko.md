@@ -32,7 +32,7 @@
 - `build.gradle.template` · `settings.gradle.template` · `Application.java.template` — 프로젝트 골격.
 - `application.yml.template` — **최소 베이스**. 엔진이 선택된 `protean.*` 키와 datasource 를 주입합니다.
 - `application-worker.yml.template` — `worker` 프로필. protean 의 워커 JVM 안에서 Spring Security 자동설정을 끕니다.
-  classpath 에 Spring Security 가 있고 `worker`/`container` 격리일 때만 씁니다.
+  MCP OAuth(security starter)이고 `worker`/`container` 격리일 때만 씁니다.
 - `README.md.template` — 생성되는 샘플의 README. `gitignore.template` → `.gitignore` 로 씁니다.
 - `setup.sh.template` — 마지막 산출물. Linux/Ubuntu 설치·실행 스크립트(환경·전제조건 preflight → DB 기동 →
   서버 실행)를 `setup.sh` 로 생성하고 `chmod +x` 합니다. 플레이스홀더는 `{{IS_SNAPSHOT}}`,

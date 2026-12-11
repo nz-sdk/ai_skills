@@ -425,17 +425,19 @@ inert 이므로 하나도 묻지 않는다. `scopes` 를 비워 답하면 `[defa
   `container`: **경고**한다. protean 은 워커마다 `docker` CLI 로 컨테이너를 띄우는데, 이미지에는 CLI 도 데몬
   소켓도 없다(소켓을 마운트하면 앱이 호스트 root 와 같아진다). 이미지는 그대로 빌드되고 앱도 기동하지만 모듈
   배포가 실패한다. 이 조합은 호스트 경로(`./setup.sh`)에서만 동작한다 — 여기서도, README 에서도 그렇게 말한다.
-  `worker` 격리는 이미지 안에서 문제없다: 워커가 같은 컨테이너 안의 JVM 이다(실측) — 단 classpath 에 Spring
-  Security 가 있으면 `application-worker.yml` 이 함께 있어야 한다(다음 규칙).
+  `worker` 격리는 이미지 안에서 문제없다: 워커가 같은 컨테이너 안의 JVM 이다(실측) — 단 MCP OAuth 면
+  `application-worker.yml` 이 함께 있어야 한다(다음 규칙).
 - **워커는 `SecurityConfig` 를 물려받지 않는다** — `worker` 나 `container` 격리에 `worker.runtime=embed`(기본값)
   이면 protean 은 워커를 자기 런처(`ProteanWorkerLauncher` → `@EnableAutoConfiguration`, 컴포넌트 스캔 없음)로
-  이 앱의 classpath 위에 `worker` 프로필로 띄운다. 그 classpath 에 Spring Security 가 있으면 — MCP OAuth 나
-  `authorizer` capability — starter 는 따라오고 `SecurityConfig` 는 따라오지 않아서, Boot 기본 체인이 protean 의
-  준비 확인(`GET /__admin/health`)에 401 을 주고 **모든 모듈 배포가** `worker health timeout: port N` 으로 실패한다.
-  앱은 기동하고 스모크도 모두 통과한다(0.0.2 실측). 이 조합이면 `templates/application-worker.yml.template` 으로
+  `worker` 프로필로 띄운다 — `worker` 는 이 앱의 classpath 위에, `container` 는 펼친 bootJar 위에. MCP OAuth 면
+  security starter 는 따라오고 `SecurityConfig` 는 따라오지 않아서, Boot 기본 체인이 protean 의 준비
+  확인(`GET /__admin/health`)에 401 을 주고 **모든 모듈 배포가** 실패한다 — `worker` 는 `worker health timeout:
+  port N`, `container` 는 `container worker spawn failed`. 앱은 기동하고 스모크도 모두 통과한다(둘 다 0.0.2 실측).
+  `authorizer` capability 만으로는 해당하지 않는다: 그것이 가져오는 것은 필터 체인이 없는 `spring-security-core`
+  뿐이다(실측: 그 파일 없이 워커 배포가 된다). MCP OAuth 면 `templates/application-worker.yml.template` 으로
   `src/main/resources/application-worker.yml` 을 쓴다 — `worker` 프로필에서만 security 자동설정을 끈다 — 그리고
-  `ConfigMatchesSelectionTest` 의 그 테스트를 남긴다. 묻지 않는다. (그 파일로 실측: 배포가 `ACTIVE` 까지 가고,
-  워커는 `/platform/**` 를 내지 않으며, 재기동 뒤 모듈이 돌아온다.)
+  `ConfigMatchesSelectionTest` 의 그 테스트를 남긴다. 묻지 않는다. (그 파일로 두 모드 모두 실측: 배포가 `ACTIVE`
+  까지 가고, 워커는 `/platform/**` 를 내지 않으며, 재기동 뒤 모듈이 돌아온다.)
 - **워커 제어 호출은 서명한다** — `isolation.mode` 가 worker 나 container 이면 `protean.worker.admin-auth.enabled:
   true` 를 쓴다(`application.yml.template` 의 블록. 묻지 않고 단언한다). 워커는 모든 인터페이스에서 듣고 — 같은
   네트워크의 다른 컨테이너가 닿는다 — 그 `/__admin/deploy` 는 받은 것을 컴파일한다. 이 키를 켜면 protean 이 자기
@@ -524,7 +526,9 @@ inert 이므로 하나도 묻지 않는다. `scopes` 를 비워 답하면 `[defa
   없으면(`mcp.authorization.resource` 없음 ⇒ `SecurityConfig` 없음, security starter 없음, `issuer-uri` 없음,
   `aud` 검증 없음)
   **경고**한다: 모든 호출자가 `caller == null` 로 도착하므로 프래그먼트의 `DEPLOY`/`UPDATE`/`DELETE`/`APPROVE`
-  분기가 전부 거부하고, 모듈 배포가 조용히 멈춘다. 두 가지 탈출구를 제시한다 — 인증을 붙이거나
+  분기가 전부 거부하고, MCP 로는 모듈을 배포할 수 없다 — `[PERMISSION_DENIED] authentication with an mcp.* scope
+  is required for DEPLOY`(실측). 반면 `/platform/**` 의 REST 관리 API 는 아무것도 검사하지 않는다. README 가 둘 다
+  말한다(네 번째 경고문). 두 가지 탈출구를 제시한다 — 인증을 붙이거나
   (`mcp.authorization.resource` 를 설정하면 issuer 프롬프트가 강제된다), 로컬 데모라면 `authorize()` 를
   `Decision.allow()` 로 완화한다. 차단이 아니라 경고다: "전부 거부"는 로컬 샘플에서 정당한 안전 기본값이다.
 - **인증은 있는데 authorizer 가 없다** — MCP OAuth 를 켰는데(`mcp.authorization.resource` 설정) `authorizer`
@@ -862,7 +866,7 @@ infra 가 선택을 따르게 하는 셋:
   그것이 JDK 21 없는 머신에 JDK 21 을 프로비저닝한다. 빠지면 `setup.sh` 의 JDK 21 사전점검이, 하필 그
   resolver 가 존재하는 이유인 fresh-clone 상황에서 실패한다.
 - **`README.md`**(템플릿에서 — 선택된 capability 를 나열), **`.gitignore`**, **`Application.java`**.
-- **`application-worker.yml`**(classpath 에 Spring Security + `worker`/`container` 격리에 `worker.runtime=embed`)
+- **`application-worker.yml`**(MCP OAuth + `worker`/`container` 격리에 `worker.runtime=embed`)
   — `templates/application-worker.yml.template` 에서 `src/main/resources/` 로. 8 단계 「워커는 `SecurityConfig` 를
   물려받지 않는다」. README 의 Layout 줄과 Security 문단(`[OPTIONAL worker security-off]`)이 함께 간다.
   README 템플릿은 가장 많이 고른 구성을 기준으로 쓰여 있고, 무엇을 빼거나 고쳐 쓸지는 주석이 표시한다
@@ -966,6 +970,8 @@ Docker 도 필요 없다. 그래서 실패는 기계 탓이 아니라 생성물 
 - (MCP OAuth) 위 두 명령은 URL 뒤에 `-H "Authorization: Bearer $TOKEN"` 을 붙여 출력하고, `TOKEN` 을 어디서
   얻는지(issuer 의 access token, `aud` = resource 식별자) 말한다 — 없으면 각각 401 이고, 서버가 고장 난 것처럼
   보인다.
+- (MCP OAuth 없는 `authorizer`) MCP 배포는 거부된다고 — `PERMISSION_DENIED`, 정책이 토큰을 보지 못한다 —, 그리고
+  `/platform/**` REST 는 포트에 닿는 누구에게나 열려 있다고 말한다.
 - 바꾼 뒤에는 `./gradlew test` 를 다시 — 10 단계가 방금 돌린 스위트다(그 결과를 한 줄로 함께).
 - **(6 단계 ≥ `container`) 컨테이너 경로**를 별도의 짧은 블록으로 출력한다:
   ```

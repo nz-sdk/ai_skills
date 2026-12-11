@@ -326,10 +326,13 @@ groups:
           with the `boot` classifier, which protean explodes and mounts).
         note: >-
           Under the embed runtime both start each worker from protean's own launcher (ProteanWorkerLauncher —
-          @EnableAutoConfiguration, no component scan) on this app's classpath, with profile `worker`. With Spring
-          Security on that classpath (secured_mcp or authorizer) the workers get Boot's default chain and no
-          SecurityConfig, so every deploy fails with "worker health timeout" (measured) — the generator writes
-          application-worker.yml and protean.worker.admin-auth.enabled (SKILL.md step 8).
+          @EnableAutoConfiguration, no component scan) with profile `worker` — worker on this app's classpath,
+          container on the exploded bootJar (so rebuild the bootJar after changing build.gradle or resources). With
+          Spring Security's web starter on that classpath (secured_mcp; the authorizer capability alone brings only
+          spring-security-core, which has no filter chain) the workers get Boot's default chain and no
+          SecurityConfig, so every deploy fails — "worker health timeout" under worker, "container worker spawn
+          failed" under container (both measured) — the generator writes application-worker.yml and
+          protean.worker.admin-auth.enabled (SKILL.md step 8).
         # worker/container CANNOT inject host beans → data-access forces in-process.
 
   module:
@@ -1055,15 +1058,19 @@ capabilities:
     fragment: ModuleActionAuthorizer
     companion_test: ModuleActionAuthorizerTest
     build_deps:
-      - "implementation 'org.springframework.boot:spring-boot-starter-security'"
+      - "implementation 'org.springframework.security:spring-security-core'"
     desc: >-
       Replace the permissive default with a per-action policy (@ConditionalOnMissingBean). Decides all seven
       ModuleAction values explicitly — CUSTOM (config.set / deploy_shared_lib / scope.*) and DEBUG included, which
       the permissive default lets through. Decides on OAuth SCOPES read off the Authentication (SCOPE_mcp.*), so it
-      needs spring-security-core on the classpath — hence the build_dep. It does NOT require
-      oauth2-resource-server: bring `secured_mcp` for the supported chain, or wire your own authenticating filter
-      chain. With no chain at all every caller is scope-less and the policy denies everything (see the step 8
-      "authorizer needs authentication" check).
+      needs spring-security-core on the classpath — hence the build_dep, and only that: core carries no filter
+      chain. The starter (spring-boot-starter-security) would bring Boot's default chain, which with no
+      SecurityConfig puts the WHOLE app — module routes included — behind HTTP Basic with a generated password and
+      CSRF on every POST (measured: every README command and /hello answered 401, and no deploy path was left).
+      secured_mcp brings the starter together with its own chain. It does NOT require oauth2-resource-server:
+      bring `secured_mcp` for the supported chain, or wire your own authenticating filter chain. With no chain at
+      all every caller is scope-less and the policy denies every MCP action (see the step 8 "authorizer needs
+      authentication" check).
     note: >-
       Guards the MCP surface ONLY. protean calls authorize() from exactly one place (McpDispatcher), so the
       /platform/** admin REST controllers are a SECOND deploy path that never reaches this bean — gate those in

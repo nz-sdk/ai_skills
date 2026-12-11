@@ -62,7 +62,8 @@ protean:
     auth-enabled: true
   # GENERATOR: with protean.isolation.mode worker or container, write the `admin-auth` block below, uncommented and
   # with its ★ comment, under the `worker:` key the selection writes (one `worker:` mapping — never a second); with
-  # in-process isolation delete this block. SKILL.md step 8, "worker control calls are signed".
+  # in-process isolation delete this block. SKILL.md step 8, "worker control calls are signed". Drop the ★
+  # comment's last sentence (application-worker.yml …) when that file is not written.
   # worker:
   #   admin-auth:
   #     # ★ ALWAYS ON with worker/container isolation, never asked (library default: false). A worker listens on

@@ -423,19 +423,22 @@ Check, and fix or stop on each:
   the CLI nor the daemon socket (mounting the socket would make the app equivalent to host root). The image
   still builds and the app still starts; module deploys fail. That combination runs on the host path
   (`./setup.sh`) only — say so here and in the README. `worker` isolation is fine in the image: its workers
-  are JVMs inside the same container (measured) — with Spring Security on the classpath, only together with
-  `application-worker.yml` (next rule).
+  are JVMs inside the same container (measured) — with MCP OAuth, only together with `application-worker.yml`
+  (next rule).
 - **workers do not inherit `SecurityConfig`** — under `worker` or `container` isolation with
   `worker.runtime=embed` (the default) protean starts each worker from its own launcher
-  (`ProteanWorkerLauncher` → `@EnableAutoConfiguration`, no component scan) on this app's classpath, with profile
-  `worker`. When Spring Security is on that classpath — MCP OAuth or the `authorizer` capability — the starters
-  come along and `SecurityConfig` does not, so Boot's default chain answers protean's readiness probe
-  (`GET /__admin/health`) with 401 and **every module deploy fails** with `worker health timeout: port N`, while
-  the app starts and passes every smoke (measured on 0.0.2). For that combination write
+  (`ProteanWorkerLauncher` → `@EnableAutoConfiguration`, no component scan) with profile `worker` — under
+  `worker` on this app's classpath, under `container` on the exploded bootJar. With MCP OAuth the security
+  starters come along and `SecurityConfig` does not, so Boot's default chain answers protean's readiness probe
+  (`GET /__admin/health`) with 401 and **every module deploy fails** — `worker health timeout: port N` under
+  `worker`, `container worker spawn failed` under `container` — while the app starts and passes every smoke
+  (both measured on 0.0.2). The `authorizer` capability alone does not count: it brings only
+  `spring-security-core`, which has no filter chain (measured: its workers deploy without the file). For MCP
+  OAuth write
   `src/main/resources/application-worker.yml` from `templates/application-worker.yml.template` — it switches the
   security auto-configuration off for the `worker` profile only — and keep its test in
-  `ConfigMatchesSelectionTest`. Never asked. (Measured with the file: the deploy reaches `ACTIVE`, the worker
-  serves no `/platform/**`, and the module comes back after a restart.)
+  `ConfigMatchesSelectionTest`. Never asked. (Measured with the file, under both modes: the deploy reaches
+  `ACTIVE`, the worker serves no `/platform/**`, and the module comes back after a restart.)
 - **worker control calls are signed** — `protean.worker.admin-auth.enabled: true` is written whenever
   `isolation.mode` is worker or container (the block in `application.yml.template`; never asked; asserted). A
   worker listens on every interface — another container on the same network reaches it — and its
@@ -527,7 +530,9 @@ Check, and fix or stop on each:
   caller (no `mcp.authorization.resource` ⇒ no `SecurityConfig`, no security starters, no `issuer-uri`, no
   audience check), **warn**:
   every caller arrives as `caller == null`, so the fragment's `DEPLOY`/`UPDATE`/`DELETE`/`APPROVE` branch denies
-  them all and module deployment silently stops working. Offer the two ways out — add authentication (set
+  them all and module deployment over MCP stops working — `[PERMISSION_DENIED] authentication with an mcp.*
+  scope is required for DEPLOY` (measured), while the REST admin API under `/platform/**` checks nothing at all.
+  The README says both (its fourth warning). Offer the two ways out — add authentication (set
   `mcp.authorization.resource`, which forces the issuer prompt), or relax `authorize()` to `Decision.allow()` for
   a local demo. Warning, not blocking: "deny everything" is a legitimate safe default for a local sample.
 - **authentication without an authorizer** — if MCP OAuth is on (`mcp.authorization.resource` set) but the
@@ -873,8 +878,7 @@ Engine:
   (`[OPTIONAL docker DB]`, the two RCE warnings, `[auto-provision ONLY]`, `[data_access ONLY]`, the tests-gate
   sentence, `Layout`, and the per-capability blocks). Apply every one — a section about a database, a gate or a
   file this project does not have is the most common thing a generated README gets wrong.
-- **`application-worker.yml`** (Spring Security on the classpath + `worker`/`container` isolation with
-  `worker.runtime=embed`) — from `templates/application-worker.yml.template` into `src/main/resources/`. Step 8,
+- **`application-worker.yml`** (MCP OAuth + `worker`/`container` isolation with `worker.runtime=embed`) — from `templates/application-worker.yml.template` into `src/main/resources/`. Step 8,
   "workers do not inherit `SecurityConfig`". The README's Layout line and its Security paragraph
   (`[OPTIONAL worker security-off]`) go with it.
 - **`docs/api-compatibility.md`** (when `interface_spec_validator` is selected) — copy the repo-level
@@ -976,6 +980,8 @@ every command byte-for-byte** — a translated or "tidied" command is one the us
 - (MCP OAuth) print both commands above with `-H "Authorization: Bearer $TOKEN"` after the URL, and say where
   `TOKEN` comes from (an access token of the issuer, `aud` = the resource identifier) — without it each answers
   401, which reads as a broken server.
+- (`authorizer` without MCP OAuth) say that the MCP deploy is refused — `PERMISSION_DENIED`, the policy sees no
+  token — and that `/platform/**` REST is open to anyone who reaches the port.
 - `./gradlew test` again after any change — the suite step 10 just ran (and its result, in one line).
 - **(step 6 ≥ `container`) the container path**, printed as its own short block:
   ```

@@ -66,10 +66,12 @@ cannot drift). `./setup.sh` uses the same variable.
 
 ## 4. Deploy a module over MCP (when MCP is enabled)
 
-<!-- GENERATOR: write exactly ONE of the three warnings below and delete the others, with this comment.
+<!-- GENERATOR: write exactly ONE of the four warnings below and delete the others, with this comment.
      [OPTIONAL secured MCP] (protean.mcp.authorization.resource is set) — the first with the `authorizer`
      capability, the second without it (protean's permissive default then decides every MCP action).
-     Otherwise — the third. It must not link to §Security: that section is deleted for an unsecured sample. -->
+     Otherwise — the third, or the fourth with the `authorizer` capability (it then refuses every MCP action and
+     the deploy example below answers PERMISSION_DENIED; name the authorizer class you emitted). Neither may link
+     to §Security: that section is deleted for an unsecured sample. -->
 > **MCP is an RCE surface** — it compiles and hot-loads submitted sources. Here an OAuth2 Resource Server stands
 > in front of it: every call to `/platform/**` needs a Bearer token from the Authorization Server named by
 > `OAUTH_ISSUER_URI`, and a `ModuleActionAuthorizer` decides each action — see [§Security](#security).
@@ -83,6 +85,13 @@ cannot drift). `./setup.sh` uses the same variable.
 > caller in this sample**: anyone who can reach port {{PORT}} can deploy and run code. It is a **local demo
 > only**. Do not publish the port. To protect it, regenerate with MCP OAuth (an OAuth2 Resource Server in front
 > of `/platform/**`) and a `ModuleActionAuthorizer` policy.
+
+> **MCP is an RCE surface** — it compiles and hot-loads submitted sources — and **nothing authenticates the
+> caller in this sample.** The `ModuleActionAuthorizer` decides on token scopes and there is no token, so it
+> refuses every MCP action: the deploy example below answers `PERMISSION_DENIED … mcp.* scope is required`. The
+> REST admin API under `/platform/**` checks nothing — anyone who can reach port {{PORT}} can deploy and run code
+> through it. It is a **local demo only**. Do not publish the port. Regenerate with MCP OAuth (an OAuth2 Resource
+> Server in front of `/platform/**`), or — for a local demo — let `authorize()` allow the actions you want open.
 
 <!-- [OPTIONAL secured MCP] GENERATOR: keep the paragraph below, and the text ` -H "Authorization: Bearer $TOKEN"`
      in every `/platform/**` command of this README, only when protean.mcp.authorization.resource is set.

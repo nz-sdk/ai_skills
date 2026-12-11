@@ -176,6 +176,8 @@ groups:
               it must be a real issuer identifier — the exact `iss` claim string the Authorization Server mints.
               jwk-set-uri is the equivalent alternative. It is environment-specific, so ASK for it (typed) and
               block generation if still empty; offer dropping the whole authorization block as the other way out.
+              The typed value goes into no file — application.yml reads ${OAUTH_ISSUER_URI} with no fallback — and
+              comes back in step 10 as `export OAUTH_ISSUER_URI=…` (at infra >= container: the value for .env).
           - when: [protean.mcp.authorization.resource]
             needs: spring.security.oauth2.resourceserver.jwt.audiences
             value: ${protean.mcp.authorization.resource:}

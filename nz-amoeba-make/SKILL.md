@@ -185,7 +185,9 @@ stale the moment another is added, which is the same failure mode rule 4 below e
   `amoeba.skeleton.service-interface` is the project's service-layer standard, and its note says to write it out
   **even when the answer is the default** — so it is not one you may quietly leave unset.
   One is the **compatibility gate** `amoeba.compat-gate.enabled` (a deployed module may only add within a major
-  version). It is an emergency switch: write it out as `true` and assert it, but do not offer `false`.
+  version). It is an emergency switch: write it out as `true` and assert it, but do not offer `false`. With MCP
+  off neither it nor the webhook below is asked or written — both `require` `protean.mcp.enabled=true`, because
+  they run in the deploy wrapper, which is an MCP tool.
   The policy behind it (versioning, breaking-change checklist, expand → migrate → contract, deprecation and
   removal rules) is the repo-level [reference/api-compatibility.md](../reference/api-compatibility.md), shared with
   `create-frontend`; the generated README's "Changing a deployed module" section is its server-side summary.
@@ -540,6 +542,9 @@ Check, and fix or stop on each:
   - `swagger_annotations` selected **without** `code_rule` — the annotations are then decoration. Nothing requires
     them, because the only rule shipped by default is `ForbiddenApiRule` (four banned calls, nothing about
     documentation). If the point was to guarantee documented interfaces, a `CodeRule` has to come with it.
+    **Not** with `interface_spec_validator` and review gate 2 on (`protean.gate.review-enabled`, the default): its
+    `InterfaceContractRule` is such a rule — a request mapping without `@Operation` is refused at deploy, measured
+    (`… is a request mapping without @io.swagger.v3.oas.annotations.Operation`) — so say nothing.
 
   Do not overstate what the pair buys even when both are on: a bytecode rule can require an annotation to be
   **present**, but it does not compare the description text against any document published elsewhere.
@@ -576,7 +581,8 @@ Check, and fix or stop on each:
     nothing until approved, over MCP `protean.approve_module {"id","approver"}` or REST
     `POST /platform/modules/{id}/approve?approver=` (`approver` is required — 400 without it). A pending module
     is missing from `protean.list_modules` and `GET /platform/modules`; only `protean.get_module` and
-    `GET /platform/modules/{id}` show it (measured). The README adds the approve step.
+    `GET /platform/modules/{id}` show it (measured). Only a first install waits: an update of an approved module
+    (`PUT /platform/modules/{id}`) goes straight to `ACTIVE` (measured). The README adds the approve step.
 - **authentication without an authorizer** — if MCP OAuth is on (`mcp.authorization.resource` set) but the
   `authorizer` capability is **not** selected, **warn**: `SecurityConfig` lets a token carrying any of
   `mcp.read` / `mcp.write` / `mcp.admin` through to `/platform/mcp`, and protean's default authorizer allows
@@ -953,9 +959,10 @@ Engine:
   (`[OPTIONAL docker DB]`, the five RCE warnings, `[MCP ONLY]`, `[REST deploy]`, `[signature ONLY]`,
   `[approval ONLY]`, `[admin off ONLY]`, `[review ONLY]`, `[auto-provision ONLY]`, `[data_access ONLY]`, the
   tests-gate sentence, `Layout`, and the per-capability blocks). Apply every one — a section about a database, a
-  gate or a file this project does not have is the most common thing a generated README gets wrong. §4 has to
-  show a deploy that works in this configuration: step 8's "a module can be deployed" names the path, and the
-  README's markers follow it.
+  gate or a file this project does not have is the most common thing a generated README gets wrong. The
+  "Deploy a module" section has to show a deploy that works in this configuration: step 8's "a module can be
+  deployed" names the path, and the README's markers follow it. Point at it by that title, not by number — the
+  sections are renumbered when there is no docker DB.
 - **`application-worker.yml`** (MCP OAuth + `worker`/`container` isolation with `worker.runtime=embed`) — from `templates/application-worker.yml.template` into `src/main/resources/`. Step 8,
   "workers do not inherit `SecurityConfig`". The README's Layout line and its Security paragraph
   (`[OPTIONAL worker security-off]`) go with it.
@@ -1069,7 +1076,7 @@ every command byte-for-byte** — a translated or "tidied" command is one the us
 - (MCP off) say that the REST admin API is the way in and is open to anyone who reaches the port, and print the
   README's REST deploy. (`protean.gate.signature.required`) say that an MCP deploy answers `signature missing`
   and point at the README's signed REST deploy.
-- (approval gate) say that a deploy stops at `PENDING_APPROVAL`, and print the README's approve command.
+- (approval gate) say that a first install stops at `PENDING_APPROVAL`, and print the README's approve command.
 - (MCP OAuth) print both commands above with `-H "Authorization: Bearer $TOKEN"` after the URL, and say where
   `TOKEN` comes from (an access token of the issuer, `aud` = the resource identifier) — without it each answers
   401, which reads as a broken server. Print `export OAUTH_ISSUER_URI=<the issuer typed in step 8>` before

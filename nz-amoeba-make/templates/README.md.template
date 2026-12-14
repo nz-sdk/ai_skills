@@ -119,9 +119,9 @@ cannot drift). `./setup.sh` uses the same variable.
      [OPTIONAL secured MCP] (protean.mcp.authorization.resource is set) — the first with the `authorizer`
      capability, the second without it (protean's permissive default then decides every MCP action).
      Otherwise, with MCP on — the third, or the fourth with the `authorizer` capability (it then refuses every MCP
-     action and the deploy example below answers PERMISSION_DENIED; name the authorizer class you emitted). With
-     protean.mcp.enabled=false — the fifth. Only the first two may link to §Security: that section is deleted for
-     an unsecured sample. -->
+     action and the deploy example below answers PERMISSION_DENIED; put the authorizer class you emitted in
+     parentheses after `ModuleActionAuthorizer`). With protean.mcp.enabled=false — the fifth. Only the first two
+     may link to §Security: that section is deleted for an unsecured sample. -->
 > **MCP is an RCE surface** — it compiles and hot-loads submitted sources. Here an OAuth2 Resource Server stands
 > in front of it: every call to `/platform/**` needs a Bearer token from the Authorization Server named by
 > `OAUTH_ISSUER_URI`, and a `ModuleActionAuthorizer` decides each action — see [§Security](#security).
@@ -174,8 +174,8 @@ Under auto-provision the deploy **must** carry a `scope` naming a known, ACTIVE 
 <!-- [/auto-provision ONLY] -->
 
 <!-- [signature ONLY] GENERATOR: with protean.gate.signature.required=true keep the paragraph below and delete the
-     MCP deploy command after it (the `tools/list` command above stays); otherwise delete this paragraph, with its
-     markers. -->
+     MCP deploy command after it and the "Deploy a module (`deploy_module` …" paragraph before it (the `tools/list`
+     command above stays); otherwise delete this paragraph, with its markers. -->
 **This sample cannot deploy over MCP.** `protean.gate.signature.required` makes every install carry an Ed25519
 signature, and protean 0.0.2's `deploy_module` has no field for one — a deploy over MCP answers `[GATE_FAILED]
 promotion gate signature failed: signature missing (signerKeyId/signature required)`. Send a signed module to the
@@ -196,8 +196,9 @@ curl -s localhost:{{PORT}}/platform/mcp -H "Authorization: Bearer $TOKEN" -H 'Co
   }}'
 ```
 
-<!-- [interface_spec_validator ONLY] GENERATOR: with that capability delete the MCP deploy command above and keep
-     the paragraphs and the commands below; without it — or with the signature gate, which no MCP deploy passes —
+<!-- [interface_spec_validator ONLY] GENERATOR: with that capability delete the MCP deploy command above (not the
+     paragraph before it, which holds for this deploy too) and keep the paragraphs and the commands below; without
+     it — or with the signature gate, which no MCP deploy passes —
      delete them, with their markers. They are for the default skeleton shape, amoeba.skeleton.service-interface
      true; with it false the authored file is `HelloService.java`, a `@Service` class with the same method and no
      `implements HelloService` / `@Override`. Under auto-provision add `"scope":"<a seed scope>"` after
@@ -238,9 +239,11 @@ curl -s localhost:{{PORT}}/platform/mcp -H "Authorization: Bearer $TOKEN" -H 'Co
   }}'
 ```
 
-The first answer lists the skeleton in `files[]`: the controller, the service interface and the response record
-are `serverOwned`. The second answers `Module hello deployed (ACTIVE)` with the contract test in `seededFiles` —
-the server wrote one, and it runs as the tests gate.
+The first call answers with the skeleton in `files[]` (the command keeps only its `specId`); there the
+controller, the service interface and the response record are `serverOwned`. The second answers `Module hello
+deployed (ACTIVE)` with the contract test in `seededFiles` — the server wrote one, and it runs as the tests gate.
+A successful deploy uses its `specId` up (deploying with it again answers `specId '…' is unknown or expired`), and
+an id that is already deployed answers `module already deployed: hello`.
 <!-- [/interface_spec_validator ONLY] -->
 <!-- [/MCP ONLY] -->
 
@@ -252,8 +255,9 @@ the server wrote one, and it runs as the tests gate.
      off, else the second; delete the rest. With protean.gate.approval.required=true write
      `"desiredState":"PENDING_APPROVAL"` for `"desiredState":"ACTIVE"`. Under auto-provision add
      `"scope":"<a seed scope>"` right after `"controllerFqcn"`, as in the MCP example. With the signature gate add
-     `,"signerKeyId":"<keyId>","signature":"<signature>"` after the `tests` map, with the key id configured under
-     protean.gate.signature.keys. With interface_spec_validator and protean.gate.review-enabled=true put
+     `,"signerKeyId":"<keyId>","signature":"<signature>"` after the `tests` map, writing the key id configured
+     under protean.gate.signature.keys for `<keyId>` (`<signature>` stays: the reader fills it in). With
+     interface_spec_validator and protean.gate.review-enabled=true put
      `  @io.swagger.v3.oas.annotations.Operation(summary = \"Greet\")\n` right before `  @GetMapping(\"/hello\")` in
      the source: its gate-2 rule refuses a request mapping without one, on this path too (`… is a request mapping
      without @io.swagger.v3.oas.annotations.Operation`). -->
@@ -278,8 +282,11 @@ The call needs a token carrying **`mcp.admin`** ([§Security](#security)).
 <!-- [/OPTIONAL secured MCP] -->
 
 ```java
-// ModuleSigning (org.htcom.protean.gate) and ModuleDescriptor (org.htcom.protean.module) come with protean.
-// Once: ModuleSigning.generateKeyPair(); ModuleSigning.publicKeyToBase64(pair.getPublic()) is the configured key.
+// ModuleSigning (org.htcom.protean.gate) and ModuleDescriptor (org.htcom.protean.module) come with protean, and
+// both need jackson-databind beside it on the classpath (this app's runtime classpath has both).
+// Once: ModuleSigning.generateKeyPair(); ModuleSigning.publicKeyToBase64(pair.getPublic()) is the configured key,
+// and pair.getPrivate().getEncoded() (PKCS#8) is what to keep — read it back as on the next line.
+PrivateKey privateKey = KeyFactory.getInstance("Ed25519").generatePrivate(new PKCS8EncodedKeySpec(pkcs8Bytes));
 ObjectMapper om = new ObjectMapper();
 ModuleDescriptor d = om.readValue(body, ModuleDescriptor.class);   // body: the JSON below, without the two fields
 String signature = ModuleSigning.sign(d, privateKey);              // Base64 — the value of "signature"
@@ -298,25 +305,28 @@ curl -s -X POST localhost:{{PORT}}/platform/modules -H "Authorization: Bearer $T
 
 <!-- [approval ONLY] GENERATOR: keep everything from here to [/approval ONLY] only with
      protean.gate.approval.required=true. Name only the surfaces this sample answers on — the MCP tools and the
-     MCP command when the MCP deploy above works (MCP on, and not the fourth warning), the REST paths and the REST
-     command when protean.admin.enabled is true; with both commands kept, write "with either command". -->
-**A deploy stops at `PENDING_APPROVAL` here** (`protean.gate.approval.required`): the gates passed, but the module
-serves nothing until a person approves it. A pending module is missing from `protean.list_modules` and
+     MCP command when MCP is on and no authorizer refuses it (not the fourth warning; the signature gate does not
+     stop an approval), the REST paths and the REST command when protean.admin.enabled is true; with both commands
+     kept, write "with either command". -->
+**A first install stops at `PENDING_APPROVAL` here** (`protean.gate.approval.required`): the gates passed, but the
+module serves nothing until a person approves it. A pending module is missing from `protean.list_modules` and
 `GET /platform/modules` — ask for it by id instead (`protean.get_module`, `GET /platform/modules/hello`). Approve
-it, naming yourself; `approver` is required:
+it, naming yourself for `your-name` (`approver` is required; in the URL, write a space as `%20`):
 
 ```bash
 curl -s localhost:{{PORT}}/platform/mcp -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{
   "jsonrpc":"2.0","id":3,"method":"tools/call","params":{
-    "name":"protean.approve_module","arguments":{"id":"hello","approver":"<your name>"}}}'
-curl -s -X POST 'localhost:{{PORT}}/platform/modules/hello/approve?approver=<your name>' \
-  -H "Authorization: Bearer $TOKEN"
+    "name":"protean.approve_module","arguments":{"id":"hello","approver":"your-name"}}}'
+curl -s -X POST 'localhost:{{PORT}}/platform/modules/hello/approve?approver=your-name' -H "Authorization: Bearer $TOKEN"
 ```
+
+Only the first install waits: an update of an approved module (`PUT /platform/modules/hello`) goes straight to
+`ACTIVE` with protean 0.0.2.
 <!-- [/approval ONLY] -->
 
 <!-- GENERATOR: the sentence below is for protean.gate.tests-enabled=true (the default). With that gate off write
      instead: "The tests gate is off in this sample (`protean.gate.tests-enabled: false`), so the bundled test is
-     not run at deploy. Then:" With the approval gate write "to pass the gates" for "to reach `ACTIVE`", and
+     not run at deploy. Then:" With the approval gate write "to reach `PENDING_APPROVAL`" for "to reach `ACTIVE`", and
      "Once approved:" for "Then:". After the interface_spec_validator MCP deploy the first command answers
      `{"message":"hello protean"}` — write that for `hello PROTEAN`. -->
 The bundled test runs as a **deploy gate**; it must pass for the module to reach `ACTIVE`. Then:
@@ -340,6 +350,12 @@ curl -s localhost:{{PORT}}/platform/mcp -H "Authorization: Bearer $TOKEN" -H 'Co
   "jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"protean.get_module","arguments":{"id":"hello"}}}'
 ```
 <!-- [/admin off ONLY] -->
+
+**After deploying, read the module's state — the deployment-state command above, not the deploy answer — and
+check `desiredState: ACTIVE` AND `boundGeneration != null`.** With a null generation there the state reads ACTIVE
+while no route is bound, so every endpoint 404s — and that 404 is the server's, not your module's, which makes it
+read like a client wiring problem. The deploy answer itself says `"boundGeneration":null` even when the routes are
+bound.
 
 <!-- [auto-provision ONLY] Drop this section when protean.worker.db.auto-provision is not on.
      GENERATOR: fill `<seed scopes>` with protean.worker.db.scopes, and write the vendor's words — MySQL: one
@@ -522,18 +538,12 @@ spec has no probed `GET` operation (below); with one, gate 3 rolls the deploy ba
 <!-- [review ONLY] GENERATOR: with protean.gate.review-enabled=false replace this paragraph with "**Gate 2 is off
      in this sample** (`protean.gate.review-enabled: false`), so nothing checks a module against the interface
      contract at deploy — no `@Operation` or `@Schema` requirement, no refused return types." -->
-**Gate 2 is a bytecode check — it cannot be worked around, over MCP or over REST.** Every request mapping needs
-`@io.swagger.v3.oas.annotations.Operation` (a Javadoc comment cannot be checked); `@Schema` is required on
-`@Mapper` abstract methods and on `*Request`/`*Response`/`*Row` record components; `ResponseEntity`, `Map` and
-`Object` are rejected as return types; and an inner type must not END with those three suffixes (nested names like
-`Foo$Row` are checked too).
+**Gate 2 is a bytecode check — it cannot be worked around, whichever way a module is deployed.** Every request
+mapping needs `@io.swagger.v3.oas.annotations.Operation` (a Javadoc comment cannot be checked); `@Schema` is
+required on `@Mapper` abstract methods and on `*Request`/`*Response`/`*Row` record components; `ResponseEntity`,
+`Map` and `Object` are rejected as return types; and an inner type must not END with those three suffixes (nested
+names like `Foo$Row` are checked too).
 <!-- [/review ONLY] -->
-
-**After deploying, read the module's state — §4's deployment-state command, not the deploy answer — and check
-`desiredState: ACTIVE` AND `boundGeneration != null`.** With a null generation there the state reads ACTIVE while
-no route is bound, so every endpoint 404s — and that 404 is the server's, not your module's, which makes it read
-like a client wiring problem. The deploy answer itself says `"boundGeneration":null` even when the routes are
-bound.
 
 **Routes mount at the root, REST-style.** `GET /cars`, not `GET /api/car/cars`. A UI's `/api` prefix is the proxy's
 business, not the module's.

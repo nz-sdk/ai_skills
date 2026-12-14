@@ -8,7 +8,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
  *
  * <p>Protean's features are wired automatically by {@code ProteanAutoConfiguration} once the library is on the
  * classpath, so this app only declares itself — there is no Protean-specific code here. Modules are deployed at
- * runtime (over MCP or the admin REST); nothing is auto-deployed at startup.
+ * runtime — the README's "Deploy a module" shows how in this configuration; nothing is auto-deployed at startup.
  */
 @SpringBootApplication
 public class Application {

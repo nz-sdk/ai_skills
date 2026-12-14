@@ -5,6 +5,10 @@
 #
 # SECURITY: protean.mcp is an RCE surface (it compiles and hot-loads submitted sources). Enabling it with no auth
 # is a LOCAL demo only; production needs Bearer/OAuth (Spring Security) + a ModuleActionAuthorizer policy.
+# GENERATOR: with protean.mcp.enabled=false replace the two SECURITY lines above with "# SECURITY: the REST admin API
+# (POST /platform/modules) is an RCE surface (it compiles and hot-loads submitted sources), and with MCP off nothing
+# authenticates it — a LOCAL demo only. Protecting it takes MCP on with MCP OAuth, which guards all of /platform/**."
+# Delete this note either way.
 server:
   # ONE port concept. SERVER_PORT drives the bind port here AND the advertised address under
   # protean.mcp.authorization.resource — splitting them would let discovery hand clients a port nothing listens on.
@@ -25,7 +29,8 @@ spring:
   #
   # A module cannot fix this from its own side: a @RestControllerAdvice in the module is never collected, because
   # the module lives in a CHILD ApplicationContext.
-  # GENERATOR: keep the next sentence only when interface_spec_validator was selected; delete this note either way.
+  # GENERATOR: keep the next sentence only when interface_spec_validator was selected with protean.mcp.enabled=true
+  # (define_interface and the generated controller come with MCP); delete this note either way.
   # Nor can its controller: a module authored from an interface (amoeba.define_interface) gets a GENERATED
   # controller, so an @ExceptionHandler there is discarded on the next deploy.
   #

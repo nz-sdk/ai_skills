@@ -126,6 +126,9 @@ groups:
         requires: [protean.mcp.enabled=true]
         advanced: true
         desc: Wire the debug.* tools (JDI launch/breakpoint/evaluate/redefine, Level 3). Modules must be compiled with -g.
+        # Measured on 0.0.2: tools/list names the twelve debug.* tools whatever this says; while it is false a call
+        # answers DEBUG_DISABLED, decided before the ModuleActionAuthorizer is asked. With the `authorizer`
+        # capability, true makes the generated policy open DEBUG to mcp.admin (the fragment's GENERATOR notes).
       - key: protean.mcp.debug.session-idle-timeout
         type: duration
         default: 30m

@@ -12,7 +12,7 @@
 |---|---|
 | `name` | `nz-amoeba-make` |
 | 표시 이름 | Amoeba Maker |
-| `metadata.version` | `0.5.9` |
+| `metadata.version` | `0.5.10` |
 | `license` | `AGPL-3.0-only` |
 | `description` | `prototype/<name>` 아래에 실행 가능한 Protean 소비 샘플 서버를 처음부터 스캐폴딩한다. **Protean 옵션 표면 전체**(모든 `protean.*` 설정 + 모든 소비자 확장 지점 + 데이터베이스 서브플로우)를 사용자와 함께 훑고, 그에 맞는 build·config·code·infra·README 를 생성한다. Protean 을 모르는 사용자를 위해 만들어졌다 — 어떤 설정이든 기본값과 평이한 설명을 곁들여 스킬을 통해 구성할 수 있다. 새 Protean 샘플/예제 서버를 만들거나, capability 를 시험해 보거나, 다운스트림 Protean 통합을 부트스트랩할 때 사용한다. 트리거: "make a protean sample", "scaffold a protean server", "new protean example", "protean sample 만들어" |
 
@@ -756,6 +756,10 @@ infra 가 선택을 따르게 하는 셋:
   - 사용자가 다른 `authorizer` 정책을 요청했다(일부 동작을 `Decision.allow()` — 8 단계는 이를 제시하지 않는다)
     → authorizer 테스트 `callers()` 의 그 행을 바꾸고(DEBUG · 미인증 행은 그것까지 열지 않았다면 그대로 둔다),
     정책이 그 동작을 거부한다고 말하는 README 문장을 모두 고쳐 쓴다.
+  - `authorizer` 에 `protean.mcp.debug.enabled=true` → fragment 와 그 테스트의 `DEBUG` GENERATOR 메모를 따른다:
+    DEBUG 가 `mcp.admin` 에 열린다. 플래그가 꺼져 있으면 protean 이 authorizer 에 묻기 전에 `debug.*` 를 스스로
+    거부하므로(실측), 거부하는 분기는 플래그가 켜졌을 때만 닿는다 — 디버그 도구가 모두 거부되고, 메시지는 꺼지지
+    않은 플래그를 말한다.
   - `custom_mcp_tool` 을 읽기 전용으로 만들었다(그 `GENERATOR:` 메모) → 테스트는 `READ` 와 read-only hint 를
     기대한다. `call()` 을 달리 만들었다면 echo 테스트를 고쳐 쓰고 계약 테스트는 남긴다.
   - `builtin_tool_override` 가 다른 도구를 감싼다 → 테스트의 `TARGET` 을 같은 문자열로.

@@ -5,6 +5,11 @@ build/
 # Runtime server log (from `./gradlew run`)
 run.log
 
+# [OPTIONAL h2 file] GENERATOR: keep these two lines only when an h2 DataSource (data access or the jdbc
+# module-store) uses the `file` URL, which writes under ./data; otherwise delete them, with this note.
+# The h2 database files (jdbc:h2:file:./data/…) — local state, never committed.
+/data/
+
 # [OPTIONAL infra] Local compose environment. Holds DB_PASSWORD, which lives in no committed file.
 # .env.example is the committed template. See docs/secrets.md.
 .env

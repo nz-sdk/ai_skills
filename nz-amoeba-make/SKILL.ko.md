@@ -1011,7 +1011,8 @@ Docker 도 필요 없다. 그래서 실패는 기계 탓이 아니라 생성물 
 - **`./setup.sh`** — 환경과 전제조건을 preflight 하고, (있다면) DB 를 띄우고, 서버를 실행한다.
   `./setup.sh --check` 는 검사만 한다. (이것이 마지막으로 생성되는 산출물이다.)
 - (mavenLocal 경로) `cd <protean repo> && ./gradlew publishToMavenLocal`.
-- (DB docker) `docker compose up -d` — 6 단계가 `container` 이상이면 `docker compose -f docker-compose.db.yml up -d`.
+- (DB docker) `docker compose up -d --wait` — 6 단계가 `container` 이상이면 `docker compose -f docker-compose.db.yml up -d --wait`
+  (`--wait` 는 healthcheck 가 통과하면 돌아온다. jdbc module-store 는 기동 때 연결하므로 초기화 중인 DB 에서 실패한다).
 - `./gradlew run` (JDK 21). `container` 격리(embed 런타임)면 그 앞에 `./gradlew bootJar` 를 출력하고 이유를
   말한다: 워커가 `build/libs/*-boot.jar` 로 뜨므로 그것이 없으면 첫 배포가 `bootJar lookup failed (build/libs).
   'gradle bootJar' required` 로 실패한다(실측) — `build.gradle` 이나 리소스를 바꾸면 다시 만든다.

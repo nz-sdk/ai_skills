@@ -24,7 +24,10 @@ services:
       - protean-{{NAME}}-postgres-data:/var/lib/postgresql/data
       - ./init:/docker-entrypoint-initdb.d:ro   # *.sql runs on FIRST boot of a fresh volume
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U {{DB}} -d {{DB}}"]
+      # Over TCP (-h 127.0.0.1), not the socket: the temporary server the image runs while it initializes a fresh
+      # volume (and runs init/*.sql) listens on the socket only, so a socket check reports "healthy" before port
+      # 5432 accepts a connection and `docker compose up -d --wait` returns too early (measured on postgres:16).
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U {{DB}} -d {{DB}}"]
       interval: 5s
       timeout: 5s
       retries: 10

@@ -30,9 +30,11 @@ If the coordinate is a released version already on Maven Central, skip this step
 <!-- [OPTIONAL docker DB] GENERATOR: keep this section only when the project manages a database with docker
      compose — data access, a jdbc module-store or the provisioning database, connection = docker. Without it
      delete the section and renumber the ones after it.
-     · The command is `docker compose up -d` at deployment infra `none`, and
-       `docker compose -f docker-compose.db.yml up -d` at `container` or above (there `docker-compose.yml` is the
-       APP, and that command would start the app instead).
+     · The command is `docker compose up -d --wait` at deployment infra `none`, and
+       `docker compose -f docker-compose.db.yml up -d --wait` at `container` or above (there `docker-compose.yml`
+       is the APP, and that command would start the app instead). Keep `--wait`: it returns once the database's
+       healthcheck passes, and a jdbc module-store connects at startup — started too early, `./gradlew run`
+       stops with "Failed to obtain JDBC Connection".
      · Keep the `DB_*` sentence only when application.yml has a spring.datasource.
      · A spring.datasource on an EXISTING server (no docker database): delete the section, and open the next
        section with this line instead — "The `spring.datasource` database is an already-running server: export `DB_HOST` /
@@ -45,7 +47,7 @@ If the coordinate is a released version already on Maven Central, skip this step
 ## 2. Start the database
 
 ```bash
-docker compose up -d
+docker compose up -d --wait
 ```
 
 Override the target with `DB_HOST` / `DB_PORT` / `DB_USER` / `DB_PASSWORD` (see `application.yml`).
@@ -53,8 +55,12 @@ Override the target with `DB_HOST` / `DB_PORT` / `DB_USER` / `DB_PASSWORD` (see 
 <!-- [auto-provision ONLY] -->
 This is the **provisioning** database: protean creates one database and account per **scope** in it
 (`protean.worker.db.auto-provision`). On the first boot of a fresh volume `init/00-provision-admin.sql` creates the
-admin account `{{ADMIN_USER}}` that `application.yml` names under `protean.worker.db`; set
-`WORKER_DB_ADMIN_PASSWORD` to override the generated demo password. See
+admin account `{{ADMIN_USER}}` that `application.yml` names under `protean.worker.db`, with a generated demo
+password. That password is written in two places that must match: the SQL file creates the account with it, and
+`application.yml` falls back to it when `WORKER_DB_ADMIN_PASSWORD` is unset. To change it, edit the SQL file
+**before the first boot** and set `WORKER_DB_ADMIN_PASSWORD` to the same value — setting the variable alone makes
+the app log in with a password the account does not have. A volume that already exists keeps the password it was
+created with. See
 [Deploying under auto-provision](#deploying-under-auto-provision--every-module-names-a-scope).
 <!-- [/auto-provision ONLY] -->
 

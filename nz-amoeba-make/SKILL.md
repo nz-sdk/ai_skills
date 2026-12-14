@@ -6,7 +6,7 @@ compatibility:
   agents:
     - claude
 metadata:
-  version: 0.5.5
+  version: 0.5.6
 ---
 
 # Amoeba Maker
@@ -549,10 +549,34 @@ Check, and fix or stop on each:
   every caller arrives as `caller == null`, so the fragment's `DEPLOY`/`UPDATE`/`DELETE`/`APPROVE` branch denies
   them all and module deployment over MCP stops working — `[PERMISSION_DENIED] authentication with an mcp.*
   scope is required for DEPLOY` (measured), while the REST admin API under `/platform/**` checks nothing at all.
-  The README says both (its fourth warning) and shows the REST deploy a local demo can use. Offer the two ways
-  out — add authentication (set
-  `mcp.authorization.resource`, which forces the issuer prompt), or relax `authorize()` to `Decision.allow()` for
-  a local demo. Warning, not blocking: "deny everything" is a legitimate safe default for a local sample.
+  The README says both (its fourth warning) and shows the REST deploy a local demo can use. Offer one way out —
+  add authentication (set `mcp.authorization.resource`, which forces the issuer prompt). Do **not** offer to
+  relax `authorize()` to `Decision.allow()`: the README's warning, the fragment's header and its companion test
+  all describe the deny-everything policy, so a relaxed one leaves each of them saying the opposite of what the
+  sample does — and the local demo already has the REST deploy. Warning, not blocking: "deny everything" is a
+  legitimate safe default for a local sample.
+- **a module can be deployed** — protean takes a module over MCP (`/platform/mcp`) or over the REST admin API
+  (`POST /platform/modules`). `protean.admin.enabled=false` removes the second: `/platform/modules`,
+  `/platform/config`, `/platform/traces`, `/platform/shared-libs` and `/platform/scopes` answer 404, while
+  `/platform/mcp` and `/platform/runtimes` stay (measured). The first is unusable with `protean.mcp.enabled=false`,
+  with the `authorizer` capability and no MCP OAuth (the previous rule), and with
+  `protean.gate.signature.required=true` — protean 0.0.2's MCP deploy has no signature field, so every MCP deploy
+  answers `[GATE_FAILED] promotion gate signature failed: signature missing (signerKeyId/signature required)`,
+  while a REST body carrying top-level `signerKeyId` and `signature` reaches `ACTIVE` (measured). **Block** any of
+  those three together with `protean.admin.enabled=false`: nothing could deploy a module. Otherwise **warn**, and
+  say what the README does about it:
+  - `protean.mcp.enabled=false` — the REST admin API is the only way in and nothing authenticates it (MCP OAuth
+    needs MCP). The README writes its fifth warning and the REST deploy.
+  - `protean.gate.signature.required=true` with MCP on — modules go in over REST only, signed. The README swaps
+    the MCP deploy for the signing procedure; protean's missing MCP signature field is protean's to fix.
+  - `protean.admin.enabled=false` — MCP is the only management surface (`protean.list_modules` /
+    `protean.get_module` / `protean.uninstall_module`); the README's REST state and scope commands give way to
+    MCP calls.
+  - `protean.gate.approval.required=true` — a deploy that passes the gates lands `PENDING_APPROVAL` and serves
+    nothing until approved, over MCP `protean.approve_module {"id","approver"}` or REST
+    `POST /platform/modules/{id}/approve?approver=` (`approver` is required — 400 without it). A pending module
+    is missing from `protean.list_modules` and `GET /platform/modules`; only `protean.get_module` and
+    `GET /platform/modules/{id}` show it (measured). The README adds the approve step.
 - **authentication without an authorizer** — if MCP OAuth is on (`mcp.authorization.resource` set) but the
   `authorizer` capability is **not** selected, **warn**: `SecurityConfig` lets a token carrying any of
   `mcp.read` / `mcp.write` / `mcp.admin` through to `/platform/mcp`, and protean's default authorizer allows
@@ -704,8 +728,9 @@ Engine:
   test per emitted fragment (DbDialect is named by two records — still one test). The tests are vendor- and
   name-neutral on purpose, but **a behaviour change you make to a fragment is a change to its test**, in the same
   step — each template's header says which rows:
-  - step 8 relaxed the `authorizer` for a local demo (`Decision.allow()` for some actions) → change those rows of
-    the authorizer test's `callers()`; keep the DEBUG and unauthenticated rows unless those were opened too;
+  - the user asked for a different `authorizer` policy (`Decision.allow()` for some actions — step 8 never offers
+    it) → change those rows of the authorizer test's `callers()`, keeping the DEBUG and unauthenticated rows unless
+    those were opened too, and reword every README sentence that says the policy refuses those actions;
   - `custom_mcp_tool` generated READ-only (its `GENERATOR:` note) → the test expects `READ` and a read-only hint;
     a different `call()` → rewrite the echo test, keep the contract tests;
   - `builtin_tool_override` wraps another tool → the test's `TARGET` is the same string;
@@ -925,9 +950,12 @@ Engine:
   on exactly the fresh-clone case the resolver exists for.
 - **README.md** (from template — list the selected capabilities), **`.gitignore`**, **`Application.java`**.
   The README template is written for the fullest selection; its comments mark what to drop or reword
-  (`[OPTIONAL docker DB]`, the two RCE warnings, `[auto-provision ONLY]`, `[data_access ONLY]`, the tests-gate
-  sentence, `Layout`, and the per-capability blocks). Apply every one — a section about a database, a gate or a
-  file this project does not have is the most common thing a generated README gets wrong.
+  (`[OPTIONAL docker DB]`, the five RCE warnings, `[MCP ONLY]`, `[REST deploy]`, `[signature ONLY]`,
+  `[approval ONLY]`, `[admin off ONLY]`, `[review ONLY]`, `[auto-provision ONLY]`, `[data_access ONLY]`, the
+  tests-gate sentence, `Layout`, and the per-capability blocks). Apply every one — a section about a database, a
+  gate or a file this project does not have is the most common thing a generated README gets wrong. §4 has to
+  show a deploy that works in this configuration: step 8's "a module can be deployed" names the path, and the
+  README's markers follow it.
 - **`application-worker.yml`** (MCP OAuth + `worker`/`container` isolation with `worker.runtime=embed`) — from `templates/application-worker.yml.template` into `src/main/resources/`. Step 8,
   "workers do not inherit `SecurityConfig`". The README's Layout line and its Security paragraph
   (`[OPTIONAL worker security-off]`) go with it.
@@ -1035,7 +1063,13 @@ every command byte-for-byte** — a translated or "tidied" command is one the us
   lookup failed (build/libs). 'gradle bootJar' required` (measured) — rebuild it after changing `build.gradle`
   or resources.
 - (MCP) `curl -s localhost:{{PORT}}/platform/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`.
-- Hit a deployed module endpoint; `curl localhost:{{PORT}}/platform/modules` for state.
+- Hit a deployed module endpoint; `curl localhost:{{PORT}}/platform/modules` for state — with the approval gate
+  `/platform/modules/<id>` (the list hides a pending module), and with `protean.admin.enabled=false`, where that
+  path answers 404, the README's `protean.get_module` call instead.
+- (MCP off) say that the REST admin API is the way in and is open to anyone who reaches the port, and print the
+  README's REST deploy. (`protean.gate.signature.required`) say that an MCP deploy answers `signature missing`
+  and point at the README's signed REST deploy.
+- (approval gate) say that a deploy stops at `PENDING_APPROVAL`, and print the README's approve command.
 - (MCP OAuth) print both commands above with `-H "Authorization: Bearer $TOKEN"` after the URL, and say where
   `TOKEN` comes from (an access token of the issuer, `aud` = the resource identifier) — without it each answers
   401, which reads as a broken server. Print `export OAUTH_ISSUER_URI=<the issuer typed in step 8>` before

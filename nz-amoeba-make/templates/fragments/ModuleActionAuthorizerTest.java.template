@@ -4,9 +4,9 @@
 // Unit test of ExampleAuthorizer: it pins the scope policy that class's header documents, as a table. A policy edit that opens an action then shows
 // up as a failing row, instead of as a quiet change in who can deploy, approve or run config.set.
 //
-// GENERATOR: if step 8 relaxed the policy for a local demo (Decision.allow() for some actions), change THOSE rows of
-// callers() to match — do not delete the test. Leave the DEBUG and the unauthenticated rows alone unless the user
-// explicitly opened them too.
+// GENERATOR: if the user asked for a different policy (Decision.allow() for some actions — step 8 never offers it),
+// change THOSE rows of callers() to match — do not delete the test. Leave the DEBUG and the unauthenticated rows
+// alone unless the user explicitly opened them too.
 package {{PKG}};
 
 import org.htcom.protean.mcp.ModuleActionAuthorizer.Decision;

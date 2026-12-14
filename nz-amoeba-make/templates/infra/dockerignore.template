@@ -10,7 +10,6 @@
 # so lets stale host classes poison the cache.
 build/
 .gradle/
-run.log
 
 # vcs / ci / docs / editors — no effect on the build
 .git

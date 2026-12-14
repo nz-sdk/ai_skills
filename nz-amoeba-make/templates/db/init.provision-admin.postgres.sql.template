@@ -7,7 +7,9 @@
 -- ★ BOTH STATEMENTS ARE NEEDED. CREATEROLE lets it create each scope's role; CREATE ON DATABASE lets it create
 -- each scope's schema. Without the GRANT the very first provisioning statement (CREATE SCHEMA) fails with
 -- "permission denied for database" (measured on PostgreSQL 16). CREATEDB is deliberately absent — protean never
--- creates a database on PostgreSQL. Keep this identical to `provision_admin.postgresql.statements`.
+-- creates a database on PostgreSQL.
+-- GENERATOR: delete these two lines. (For the skill's maintainers: keep these statements identical to db-vendors.yaml
+-- `provision_admin.postgresql.statements`.)
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{{ADMIN_USER}}') THEN

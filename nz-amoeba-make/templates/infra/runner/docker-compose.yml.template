@@ -114,8 +114,8 @@ services:
       #
       # ⚠️ CONSEQUENCE: STEPS THAT BIND-MOUNT THE WORKSPACE DO NOT WORK ON THIS RUNNER. The host daemon has to
       #    resolve a path that exists only inside the container. Keep deploy.yml on the default
-      #    `docker-compose.yml` (named volumes only) in CI; if the sidecar overlay is ever given a file bind,
-      #    bring it up by hand on that machine instead.
+      #    `docker-compose.yml` (named volumes only) in CI; if a compose file you deploy ever gains a file bind,
+      #    bring that stack up by hand on that machine instead.
       - runner-work:/runner-work
 
       # Toolchains fetched by setup-java / setup-node. The runner image ships NO JDK, so without preserving

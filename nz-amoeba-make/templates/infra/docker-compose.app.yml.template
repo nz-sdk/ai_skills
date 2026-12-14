@@ -21,8 +21,15 @@
 #     [OPTIONAL secured MCP]  keep only when protean.mcp.authorization.resource is set (MCP OAuth = yes).
 #                             Otherwise delete the block — its comment and the OAUTH_ISSUER_URI line.
 #     [OPTIONAL server DB]    keep all four DB_* lines for mysql / postgresql. For a typed "other" vendor keep
-#                             only DB_USER and DB_PASSWORD (the JDBC URL carries its own host and port). For h2
-#                             or no data access delete the whole block, comments included.
+#                             only DB_USER and DB_PASSWORD (the JDBC URL carries its own host and port), and
+#                             prune the comments with them: the ★ paragraph keeps only its DB_USER point
+#                             ("★ DB_USER carries a :? guard even though application.yml has a fallback — that
+#                             fallback names the database, which is only sometimes also the account name."), the
+#                             `localhost` paragraph, the [existing server] note and the two DB_PORT comment lines
+#                             go, and the comment after DB_USER reads "The JDBC URL is written whole in
+#                             application.yml — only the user and password change here. To change the URL,
+#                             override it with SPRING_DATASOURCE_URL." For h2 or no data access delete the
+#                             whole block, comments included.
 #                             (A DataSource that only backs the jdbc module-store counts as a server DB here.)
 #     [OPTIONAL auto-provision]  keep only when protean.worker.db.auto-provision is true: the provisioning ADMIN
 #                             connection. Otherwise delete the block. Without a docker provisioning database
@@ -125,7 +132,7 @@ services:
 
       # [OPTIONAL auto-provision] — see the GENERATOR note at the top of this file. The block runs to
       # WORKER_DB_ADMIN_PASSWORD.
-      # ★ The provisioning ADMIN connection: the account protean creates each scope's database and login with.
+      # ★ The provisioning ADMIN connection: the account through which protean provisions each scope.
       #   application.yml's fallback URL says `localhost`, which inside this container is the container itself,
       #   so the URL is required here for the same reason DB_HOST is. With the docker provisioning database
       #   (docker-compose.db.yml) the host is that database's container name — see .env.example.
@@ -142,7 +149,8 @@ services:
       # that literal as the secret.
       # <<secret-envs>>
 
-      # [db_query_tools ONLY] The query tools' dedicated read-only account. Empty = they use the DB_* account — no :?
+      # [db_query_tools ONLY] The query tools' dedicated read-only account. Empty = they use the app's own
+      # spring.datasource account — no :?
       # guard on purpose: it is optional. GENERATOR: drop these lines with the capability.
       DB_QUERY_URL: ${DB_QUERY_URL:-}
       DB_QUERY_USER: ${DB_QUERY_USER:-}

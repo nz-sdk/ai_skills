@@ -130,7 +130,7 @@ Dockerfile does `mkdir -p /var/lib/protean/modules && chown` before declaring th
 | `DB_PASSWORD` | `spring.datasource.password` | none | **Yes** |
 | `WORKER_DB_ADMIN_URL` | `protean.worker.db.admin-url` — the provisioning admin JDBC URL `[OPTIONAL auto-provision]` | a `localhost` URL, wrong in a container | **Yes** |
 | `WORKER_DB_ADMIN_PASSWORD` | `protean.worker.db.admin-password` `[OPTIONAL auto-provision]` | none in a container | **Yes** |
-| `DB_QUERY_URL` / `_USER` / `_PASSWORD` | `amoeba.db-query.datasource.*` — the query tools' own account `[db_query_tools ONLY]` | empty → the `DB_*` account | No (recommended) |
+| `DB_QUERY_URL` / `_USER` / `_PASSWORD` | `amoeba.db-query.datasource.*` — the query tools' own account `[db_query_tools ONLY]` | empty → the app's own `spring.datasource` account | No (recommended) |
 | `PROTEAN_MODULESTORE_DIR` | `protean.module-store.dir` | `/var/lib/protean/modules` | No |
 | `JAVA_OPTS` | JVM flags | `-XX:MaxRAMPercentage=75.0` | No |
 | `IMAGE_TAG` | image tag compose builds/runs | `local` | No |
@@ -169,7 +169,8 @@ whose uniform form equals `protean.module-store.dir`. `PROTEAN_MODULE_STORE_DIR`
 
 <!-- [OPTIONAL auto-provision] Drop this section when protean.worker.db.auto-provision is not on. GENERATOR:
      keep the vendor's words in the first sentence — MySQL "one database and one account per scope",
-     PostgreSQL "one schema and one role per scope". -->
+     PostgreSQL "one schema and one role per scope", a custom dialect "the database objects and the account its
+     dialect creates for each scope" — and drop the other vendor's parenthetical. -->
 ### Scope provisioning in a container
 
 `protean.worker.db.auto-provision` needs an **admin** connection to the database server: with it protean creates

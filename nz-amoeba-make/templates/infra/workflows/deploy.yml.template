@@ -77,8 +77,8 @@ jobs:
     # Registration procedure: docs/ci-cd.md, "Registering a self-hosted runner".
     #
     # ★ `deploy-host` is required ON TOP — ci.yml only asks for `docker`.
-    #   Deployment happens on the runner's OWN host Docker, but the target configuration (SERVER_HOST,
-    #   OAUTH_ISSUER_URI, DB_HOST) is a single set of repo variables. With several developer-machine runners
+    #   Deployment happens on the runner's OWN host Docker, but the target configuration (SERVER_HOST and the
+    #   other repo variables this job reads) is a single set. With several developer-machine runners
     #   carrying identical labels, GitHub hands the job to whichever is idle — then machine B runs compose up
     #   while the smoke test hits SERVER_HOST (= machine A) and GOES GREEN: B gets a second stack and A keeps
     #   serving the old build. concurrency only prevents simultaneous runs; it does not pin a machine. The

@@ -35,15 +35,22 @@ If the coordinate is a released version already on Maven Central, skip this step
        is the APP, and that command would start the app instead). Keep `--wait`: it returns once the database's
        healthcheck passes, and a jdbc module-store connects at startup — started too early, `./gradlew run`
        stops with "Failed to obtain JDBC Connection".
-     · Keep the `DB_*` sentence only when application.yml has a spring.datasource.
-     · A spring.datasource on an EXISTING server (no docker database): delete the section, and open the next
-       section with this line instead — "The `spring.datasource` database is an already-running server: export `DB_HOST` /
-       `DB_PORT` / `DB_USER` / `DB_PASSWORD` before starting (see `application.yml`). No tool runs DDL —
-       apply a module's schema yourself." When that DataSource only backs the jdbc module-store, end it with
-       "protean creates its module-store tables at startup." instead of the DDL sentence. When its URL is the
-       vendor's `url_existing_no_tls` (step 4), add "The connection is not encrypted: the server was given as one
-       without TLS." — PostgreSQL: "…is encrypted only if the server offers TLS (the driver's `sslmode=prefer`)."
-     · Keep the [auto-provision ONLY] paragraph only for the provisioning database. -->
+     · Keep the `DB_*` sentence only when application.yml's spring.datasource is THIS docker database.
+     · A spring.datasource on an EXISTING server: open the next section with this line — "The `spring.datasource`
+       database is an already-running server: export `DB_HOST` / `DB_PORT` / `DB_USER` / `DB_PASSWORD` before
+       starting (see `application.yml`). No tool runs DDL — apply a module's schema yourself." For a typed "other"
+       vendor name only `DB_USER` / `DB_PASSWORD` (its JDBC URL is written whole; the app reads no `DB_HOST` /
+       `DB_PORT`). When that DataSource only backs the jdbc module-store, end it with "protean creates its
+       module-store tables at startup." instead of the DDL sentence. When its URL is the vendor's
+       `url_existing_no_tls` (step 4), add "The connection is not encrypted: the server was given as one without
+       TLS." — PostgreSQL: "…is encrypted only if the server offers TLS (the driver's `sslmode=prefer`)."
+       With no docker database at all, delete this section and renumber; when the docker database is the
+       provisioning one (that existing server backs the jdbc module-store), keep the section without its `DB_*`
+       sentence and still open the next section with that line.
+     · Keep the [docker provisioning DB ONLY] paragraph only when this docker database is the provisioning one
+       (auto-provision, connection = docker); with auto-provision on an existing server delete it. PostgreSQL:
+       write "one schema and role per **scope** inside `{{DB}}`" for "one database and account per **scope** in
+       it". -->
 ## 2. Start the database
 
 ```bash
@@ -52,7 +59,7 @@ docker compose up -d --wait
 
 Override the target with `DB_HOST` / `DB_PORT` / `DB_USER` / `DB_PASSWORD` (see `application.yml`).
 
-<!-- [auto-provision ONLY] -->
+<!-- [docker provisioning DB ONLY] -->
 This is the **provisioning** database: protean creates one database and account per **scope** in it
 (`protean.worker.db.auto-provision`). On the first boot of a fresh volume `init/00-provision-admin.sql` creates the
 admin account `{{ADMIN_USER}}` that `application.yml` names under `protean.worker.db`, with a generated demo
@@ -62,7 +69,7 @@ password. That password is written in two places that must match: the SQL file c
 the app log in with a password the account does not have. A volume that already exists keeps the password it was
 created with. See
 [Deploying under auto-provision](#deploying-under-auto-provision--every-module-names-a-scope).
-<!-- [/auto-provision ONLY] -->
+<!-- [/docker provisioning DB ONLY] -->
 
 ## 3. Run the server
 
@@ -293,7 +300,11 @@ values (`DatabaseMetaData` does not expose them). The live tests (`LiveMetadataT
 set, and skip otherwise.
 <!-- [/db_metadata_tools ONLY] -->
 
-<!-- [db_query_tools ONLY] Drop this block when that capability was not selected. -->
+<!-- [db_query_tools ONLY] Drop this block when that capability was not selected.
+     GENERATOR: the numbers in the `amoeba.select_query` row (100, 1000, ~256 KiB, 10 s, 2000) are the library
+     defaults of amoeba.db-query.default-rows, max-rows, max-bytes, timeout and max-cell-chars; write the values
+     this project's application.yml actually carries (max-bytes 262144 = "~256 KiB"). With infra none, drop the
+     parenthetical "(the statements are in `docs/docker.md` … deployment infra)" — that file is not generated. -->
 ### Check a plan — or look at rows — without deploying anything
 
 Two tools take SQL, so they need **`mcp.write`**, not `mcp.read`:
@@ -333,11 +344,14 @@ was discarded. `SkeletonGeneratorTest#ownershipSplitIsAsDeclared` pins the split
 
 **Read `replacedFiles` and `seededFiles` in the deploy response** — the only way to learn your work was thrown away.
 One of *your* files in `replacedFiles` means you got its **filename** wrong. `<Base>Service`/`ServiceImpl` in
-`seededFiles` means the throwing stub shipped and gate 3 will roll the deploy back.
+`seededFiles` means the throwing stub shipped: gate 3 rolls the deploy back if the spec has a probed `GET`
+operation (below), and otherwise the stub reaches `ACTIVE`.
 
 > **★ A generated service stub throws `UnsupportedOperationException`, and deploying it untouched is SUPPOSED to
-> fail.** Gate 3 probes the declared routes right after install, the stub throws, and protean undeploys and rolls
-> the module back — naming the operation still stubbed. That is the policy working.
+> fail.** Gate 3 probes the declared `GET` routes right after install, the stub throws, and protean undeploys and
+> rolls the module back — naming the operation still stubbed. That is the policy working. Only `GET` operations
+> are probed, so an operation with any other method still deploys as a stub and throws on its first real call —
+> cover it in `<Base>ContractTest`.
 
 **The Mapper interface is server-owned, so you cannot add methods to it.** Two consequences that changed how real
 modules were written:
@@ -370,12 +384,13 @@ on whether `-parameters` was passed and fails quietly when it was not.
 **Declared success statuses are realised.** A spec that says `201` or `204` gets `@ResponseStatus` on the generated
 handler, so REST conventions work and the gate-3 probe sees the same status the spec declared.
 
-**Gate-3 probes are generated only for non-mutating operations.** `DELETE`, `PUT` and `PATCH` are never probed
-automatically — a probe is a real request, and an auto-generated `DELETE` deleted a live row on every deploy before
-this rule existed. Route registration is still verified separately, so nothing is lost. A `GET` probe **does** run,
-and it substitutes the path parameter's `example`: **that value must exist at deploy time**, so give the table a
-probe-only reserved row and name it in `example`. To probe a mutation deliberately, pass it yourself in
-`verification.integration` — a caller-supplied probe replaces the auto-generated one for the same method and path.
+**Gate-3 probes are generated only for non-mutating operations — `GET` without a request body.** `POST`,
+`DELETE`, `PUT` and `PATCH` are never probed automatically — a probe is a real request, and an auto-generated
+`DELETE` deleted a live row on every deploy before this rule existed. Route registration is still verified
+separately, so nothing is lost. A `GET` probe **does** run, and it substitutes the path parameter's `example`:
+**that value must exist at deploy time**, so give the table a probe-only reserved row and name it in `example`.
+To probe a mutation deliberately, pass it yourself in `verification.integration` — a caller-supplied probe
+replaces the auto-generated one for the same method and path.
 
 ### Changing a deployed module: only add within a major version
 
@@ -447,12 +462,12 @@ for the whole exchange.
 >      the "Four workarounds" paragraph (the "Scope of the transaction" paragraph after it stays), with: "Two ways out, both the module's own doing: add `@EnableTransactionManagement`
 >      and a `PlatformTransactionManager` in the module's own `@Configuration`, or inject the host's
 >      `PlatformTransactionManager` and use a `TransactionTemplate`." -->
-> The two escape hatches are **conditional on this project's configuration**, and under a pinned skeleton
-> (`amoeba.skeleton.spec-overrides-allowed: false`) the first one does not exist:
+> The two escape hatches are **conditional on this project's configuration**, and over MCP the first one does not
+> exist — whether the skeleton is pinned (`amoeba.skeleton.spec-overrides-allowed: false`) or not:
 >
 > | Escape hatch | Available? |
 > |---|---|
-> | Your module adds `@EnableTransactionManagement` + a `PlatformTransactionManager` in its own `@Configuration` | **No** under a pinned skeleton — `components` is filled from the skeleton, so a `@Configuration` you submit is never registered |
+> | Your module adds `@EnableTransactionManagement` + a `PlatformTransactionManager` in its own `@Configuration` | **No** over MCP — every deploy fills `components` from the skeleton, so a `@Configuration` you submit is never registered |
 > | Inject the host's `PlatformTransactionManager` and use a `TransactionTemplate` | Yes **while `needsSharedBeans` is true** (it is, whenever the skeleton is MyBatis) |
 >
 > Four workarounds were tried on a real module and all four failed: submitting `<X>MyBatisConfig` (server-owned →
@@ -494,7 +509,9 @@ carrying `mcp.read`, `mcp.write` or `mcp.admin`:
      capability delete it and keep the paragraph after it instead. -->
 Over MCP, the `ModuleActionAuthorizer` bean decides each `ModuleAction` on top of that: `READ` needs `mcp.read`
 (or `mcp.write`), `DEPLOY`/`UPDATE`/`DELETE`/`APPROVE` need `mcp.write`, and `CUSTOM` — config, shared-lib and
-scope writes, consumer tools — needs `mcp.admin`, the scope the same writes take over REST.
+scope writes — needs `mcp.admin`, the scope the same writes take over REST. A consumer tool is decided by the
+action it declares: one that declares `READ` or `UPDATE` takes `mcp.read` or `mcp.write`, and only a tool that
+returns `CUSTOM` (the SPI default for `action()`) needs `mcp.admin`.
 <!-- [/authorizer ONLY] -->
 
 <!-- GENERATOR: keep this paragraph only when the `authorizer` capability was NOT selected. -->
@@ -502,7 +519,10 @@ scope writes, consumer tools — needs `mcp.admin`, the scope the same writes ta
 authorizer allows every action — so a token carrying just `mcp.read` can deploy, update and delete modules.
 Regenerate with the `authorizer` capability (a per-action policy) before anyone but you can obtain a token.
 
-<!-- [OPTIONAL worker security-off] Keep this paragraph only when application-worker.yml was written. -->
+<!-- [OPTIONAL worker security-off] Keep this paragraph only when application-worker.yml was written.
+     GENERATOR: name the one failure message of the selected isolation mode — `worker health timeout` under
+     `worker`, `container worker spawn failed` under `container`. When protean.worker.admin-auth.secret is set,
+     write "a shared secret from `WORKER_ADMIN_AUTH_SECRET`" for "a per-run secret". -->
 **Workers run without Spring Security — on purpose.** Under `worker`/`container` isolation protean starts each
 worker from its own launcher, so `SecurityConfig` is not in it. `application-worker.yml` switches the security
 auto-configuration off there, and `protean.worker.admin-auth` makes every `/__admin` call to a worker carry a
@@ -586,7 +606,8 @@ nothing", so validation would disappear in silence. That silence is the whole ri
 `protean.mcp.authorization.resource` and `protean.mcp.authorization.authorization-servers` are **advertised** at
 `/.well-known/oauth-protected-resource`, which is public. So they must be addresses reachable by the **MCP client**,
 not just by this server — an internal-only hostname boots fine and validates tokens fine while leaving clients
-unable to obtain one. Both are built from `SERVER_HOST`/`SERVER_PORT` for that reason.
+unable to obtain one. That is why `resource` is built from `SERVER_HOST`/`SERVER_PORT`, and
+`authorization-servers` is `OAUTH_ISSUER_URI` — the issuer's address, which the client must reach as well.
 
 > **Known limitation** — the advertised scheme is fixed to `http`. Behind TLS termination this advertises `http://`
 > and a client that string-compares the resource identifier will reject it; a standard-port deployment also still

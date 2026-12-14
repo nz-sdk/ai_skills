@@ -2,7 +2,8 @@
 // protean does NOT implement authentication — it delegates to your Spring Security. Requires:
 //   implementation 'org.springframework.boot:spring-boot-starter-security'
 //   implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
-// and spring.security.oauth2.resourceserver.jwt.issuer-uri (or jwk-set-uri) in application.yml.
+// and spring.security.oauth2.resourceserver.jwt.issuer-uri in application.yml (jwk-set-uri alone does not do:
+// the constructor below refuses to start without a usable issuer-uri).
 //
 // TWO CHAINS, on purpose:
 //   #1 /platform/** — the CONTROL plane. Bearer token required; scope-gated per method (see below).

@@ -6,7 +6,7 @@ compatibility:
   agents:
     - claude
 metadata:
-  version: 0.5.2
+  version: 0.5.3
 ---
 
 # Amoeba Maker
@@ -1025,7 +1025,9 @@ every command byte-for-byte** — a translated or "tidied" command is one the us
 - **`./setup.sh`** — preflight-checks the environment and prerequisites, brings up the DB (if any), and runs the
   server. `./setup.sh --check` runs the checks only. (This is the final generated artifact.)
 - (mavenLocal path) `cd <protean repo> && ./gradlew publishToMavenLocal`.
-- (DB docker) `docker compose up -d` — at step 6 `container` or above, `docker compose -f docker-compose.db.yml up -d`.
+- (DB docker) `docker compose up -d --wait` — at step 6 `container` or above, `docker compose -f docker-compose.db.yml up -d --wait`
+  (`--wait` returns once the healthcheck passes; a jdbc module-store connects at startup and fails on a database
+  that is still initializing).
 - `./gradlew run` (JDK 21). With `container` isolation (embed runtime) print `./gradlew bootJar` before it and
   say why: the workers start from `build/libs/*-boot.jar`, and without it the first deploy answers `bootJar
   lookup failed (build/libs). 'gradle bootJar' required` (measured) — rebuild it after changing `build.gradle`

@@ -1,7 +1,7 @@
 ---
 name: create-frontend
 description: scaffold-shadcn-app으로 깐 순수 Vite+React+TS+Tailwind v4+shadcn/ui 스캐폴드 위에, 우리 기본 프로젝트(new-world 데스크톱 셸)의 표준 프론트엔드 기반을 올리는 "스캐폴드 다음 첫 작업" 레시피. "프론트 기반 잡아줘", "create-frontend", "스캐폴드 다음 셋업", "우리 표준 프론트 골격", "i18n/폰트/통신 SDK/공유 번들까지 세팅" 같은 요청에 사용. 가장 먼저 셸(호스트)/앱(자기완결) 배포 형태를 선택한다. shadcn 기본 셋업(Vite 생성·Tailwind 설치·@/ 별칭·shadcn init·기본 컴포넌트 add)은 전제로 두고 제외한다. 버전은 실행 시 최신을 조회한다. 아직 스캐폴드가 없으면 먼저 scaffold-shadcn-app을 쓴다. BE 와 따로 배포할 때의 API 호환 장치(새 버전 안내·청크 실패 새로고침·Deprecation 경고·OpenAPI 타입 생성·oasdiff CI)도 함께 깐다.
-version: 0.1.1
+version: 0.1.2
 license: AGPL-3.0-only
 compatibility:
   agents:
@@ -289,12 +289,13 @@ npm install @react-oauth/google
    - `declare global { interface Window { gtag?; dataLayer? } }` 로 별도 `.d.ts` 없이 타입 안전.
    - 앱/화면 전환 → 가상 `page_view`(`page_path: '/app/<id>'`), 라이프사이클 이벤트(`open_app`/`close_app`/`minimize_app`/`toggle_maximize_app`) 등 이 프로젝트 이벤트 스키마에 맞춰 export.
 3. **호출 지점** — 실제 전환/라이프사이클 지점에서 `trackAppView`/`trackAppEvent` 호출.
-4. **`vite.config.ts` — CSP 도메인 허용**(§10 CSP 와 함께 주입):
-   - `script-src` 에 `https://www.googletagmanager.com`.
+4. **`vite.config.ts` — CSP 도메인 허용 (셸만)** — CSP 는 셸을 `VENDOR_EXTERNAL` 로 빌드할 때만 `prodHtmlPlugin`(§10-1)이 넣는다.
+   **「앱」(§1-0)이거나 게이트가 OFF 면 CSP 가 없으므로 이 지점을 건너뛴다.** 셸이면 §10-1 레시피의 `GA4` 를 `true` 로 둔다 — 아래가 들어간다:
+   - `script-src` 에 `https://www.googletagmanager.com`, 그리고 1번 인라인 로더의 sha256 hash(빌드가 계산한다 — 손으로 적지 않는다).
    - `connect-src` 에 `www.google-analytics.com`·`analytics.google.com` 을 **bare 와 `*.` 와일드카드 둘 다** 명시.
    - ⚠️ **CSP 와일드카드 함정**: `*.example.com` 은 `example.com` 자체를 매칭하지 않는다. GA4 전송 엔드포인트는 bare 도메인이라 와일드카드만 넣으면 전송이 막힌다 — bare 도 반드시 추가.
 
-**설계 원칙 요약**: ① localhost 가드로 로컬 수집 0 · ② SPA → 수동 가상 페이지뷰 · ③ no-op 폴백 · ④ CSP bare+와일드카드 · ⑤ **로컬 검증 불가** — 운영 배포 후 "콘솔 CSP 에러 없음 + GA4 실시간 리포트 도착" 두 가지로만 검증.
+**설계 원칙 요약**: ① localhost 가드로 로컬 수집 0 · ② SPA → 수동 가상 페이지뷰 · ③ no-op 폴백 · ④ (셸) CSP bare+와일드카드 · ⑤ **로컬 검증 불가** — 운영 배포 후 "콘솔 CSP 에러 없음 + GA4 실시간 리포트 도착" 두 가지로만 검증.
 
 - 측정 ID·운영 도메인은 이 프로젝트 값으로. 값이 없으면 사용자에게 물어 env/스니펫에 주입.
 
@@ -313,15 +314,16 @@ npm view typescript-eslint peerDependencies          # typescript 범위(예: ">
 
 - **범위 안이면** 맨 아래 설치 명령을 그대로 쓴다.
 - **범위 밖이면 설치하지 않고** `AskUserQuestion` 으로 묻는다. 🚫 `--force` · `--legacy-peer-deps` 로 넘기지 않는다 — 설치는 되지만
-  `npm run lint` 가 「typescript-eslint does not support TS x.y」로 실패한다.
-  - **Oxlint 유지** — ESLint 로 바꾸지 않고 이 단계를 건너뛴다. TS 는 그대로다. §15 `CLAUDE.md` 의 린트 항목을 Oxlint 로 적는다.
-  - **TS 를 범위 안으로 낮추고 ESLint 설치** — create-vite 가 ESLint 를 고를 때 하는 것과 같다. 범위 안 최신 판을 조회해
+  `npm run lint` 가 「typescript-eslint does not support TS x.y」로 실패한다. **추천은 첫째(TS 를 낮추고 ESLint)** 다 — 표준(ESLint 10 ·
+  부록 B 의 TS 6)과 같고, §11-7 OpenAPI 타입 생성(넣을 때)도 컴파일러 API(`ts.factory`)가 있는 TS 에서만 돈다(TS 7 에는 없다). TS 7 이 꼭 필요할 때만 둘째를 고른다.
+  - **TS 를 범위 안으로 낮추고 ESLint 설치 (추천)** — create-vite 가 ESLint 를 고를 때 하는 것과 같다. 범위 안 최신 판을 조회해
     **`~x.y.z` 로 적어** 같은 명령에서 함께 설치한다(범위 문자열을 그대로 `typescript@"<범위>"` 로 주면 `package.json` 에 그 범위가
     적혀, 뒤에 다른 패키지 설치가 TS 를 더 낮출 수 있다). 낮춘 뒤 `npx tsc -b` 가 통과하는지 본다.
     ```bash
     npm view "typescript@<peer 범위>" version          # 범위 안 판 목록 — 마지막이 최신
     npm install -D typescript@~<그 판> eslint typescript-eslint eslint-plugin-react-hooks eslint-plugin-react-refresh
     ```
+  - **Oxlint 유지** — ESLint 로 바꾸지 않고 이 단계를 건너뛴다. TS 는 그대로다. §15 `CLAUDE.md` 의 린트 항목을 Oxlint 로 적는다.
 
 설치(TS 가 범위 안일 때):
 
@@ -377,6 +379,9 @@ build = tsc -b → build:vendor → build:apps → build:catalog → vite build
 
 - `public/apps/.build-manifest.json`(해시가 박힌 entry/css URL) + 각 `src/apps/<id>/manifest.json`(`id`·`name`) 을 **병합** → `public/catalog/index.json`.
 - 셸은 런타임에 이 catalog 를 fetch 해 어떤 앱을 어디에 마운트할지 발견한다.
+- **셸이고 앱을 따로 배포하면**(`appcontext-architecture` §2) 앱 항목마다 진입 파일의 지문을 **`integrity`** 필드(이름 고정)로 싣는다 —
+  `public/apps/<id>.<hash>.js` 바이트의 SHA-384 를 base64 로 적은 `sha384-…` 이다. 계산식(`sri()`)과 셸의 검증 로더는
+  `appcontext-architecture` §2-2 가 정본이다 — 여기서 다른 형식으로 짓지 않는다. 셸 로더는 지문이 없는 항목을 로드하지 않는다(기본 거부).
 
 ### 9-c. 새 버전 안내 — `version.json` (옛 화면 대응)
 
@@ -519,7 +524,9 @@ export function installChunkReload() {
 react·react-dom·`@desktop/sdk`·`@desktop/ui`·`@react-oauth/google`·i18n 을 **importmap external** 로 묶어 `/vendor/*.js` 한 곳에서 로드 → 셸과 외부 앱이 **단일 react 인스턴스** 공유.
 
 - `build:vendor` 산출물 → `public/vendor/*.js`. **dev**: `vite.config.ts` alias 로 소스 직접 로드. **prod**: importmap 주입.
-- **CSP**: prod 빌드에 `Content-Security-Policy` meta 주입 — `blob:`(SRI 모듈) / `ws:`·`wss:`(relay) / (GA4 쓰면) GA 도메인 허용.
+- **CSP (셸 전용)**: `VENDOR_EXTERNAL` prod 빌드에만 `prodHtmlPlugin`(§10-1 레시피)이 `Content-Security-Policy` meta 를 넣는다 —
+  인라인 script(importmap · GA4 로더)의 sha256 hash / `blob:`(SRI 검증 로더, `appcontext-architecture` §2-2) / `ws:`·`wss:`(relay) /
+  (GA4 쓰면) GA 도메인. **「앱」 · 게이트 OFF 빌드에는 CSP 를 넣지 않는다.**
 - external 목록·importmap·require 배너는 `scripts/shared-externals.mjs` **단일 소스(SSOT)** 로 관리(`vite.config.ts`·`build:vendor`·`build:apps` 가 공유).
 
 ### 10-0. ⚠️ external 목록을 손으로 적지 않는다 (스캔으로 만든다)
@@ -577,8 +584,10 @@ export const IMPORTMAP = buildImportmap(EXTERNAL_IDS)       // 이름은 그대�
 external 은 **on-demand 게이트**로 둔다 — 공유할 외부 앱이 아직 없으면 꺼서 자기완결로 돌리고(안전), 필요할 때 켠다. `vite.config.ts`:
 
 ```ts
-import { defineConfig, esmExternalRequirePlugin } from 'vite'
+import { createHash } from 'node:crypto'
+import { defineConfig, esmExternalRequirePlugin, normalizePath, type Plugin } from 'vite'
 import { IMPORTMAP, EXTERNAL_IDS } from './scripts/shared-externals.mjs'
+// prodHtmlPlugin(아래 레시피)과 noAppsInShellBundle(appcontext-architecture §2-1)은 이 파일에 둔다 — 둘의 import 는 위 줄에 합친다.
 
 // 셸이면 이 값의 기본 정책을 정한다(항상 ON, 또는 앱 생기기 전엔 OFF).
 const VENDOR_EXTERNAL = process.env.VENDOR_EXTERNAL === '1'
@@ -586,7 +595,9 @@ const VENDOR_EXTERNAL = process.env.VENDOR_EXTERNAL === '1'
 export default defineConfig(({ command }) => ({
   plugins: [
     react(), tailwindcss(),
-    prodHtmlPlugin(VENDOR_EXTERNAL),   // importmap+CSP 는 VENDOR_EXTERNAL 일 때만 주입
+    prodHtmlPlugin(VENDOR_EXTERNAL),   // importmap+CSP 는 VENDOR_EXTERNAL 일 때만 주입 — 아래 레시피
+    // 셸 번들에 src/apps/** 가 섞이면 빌드 실패. 정의는 appcontext-architecture §2-1 을 그대로 옮긴다.
+    ...(VENDOR_EXTERNAL ? [noAppsInShellBundle()] : []),
     // Vite 8(Rolldown)이 external 을 require 로 남기는 걸 막고 ESM import 로 내보냄. build 전용.
     ...(VENDOR_EXTERNAL && command === 'build'
       ? [esmExternalRequirePlugin({ external: [...EXTERNAL_IDS] })] : []),
@@ -602,6 +613,57 @@ export default defineConfig(({ command }) => ({
 ```
 
 > ⚠️ **VENDOR_EXTERNAL 기본값은 정책 선택**이다: (a) 셸이면 항상 ON, 또는 (b) 실제 외부 앱이 붙기 전까진 OFF(자기완결, `build:external` 로 켬 — error-test 방식). **어느 쪽이든 10-2 의 vendor 고친 레시피가 전제**여야 켰을 때 안 깨진다.
+
+**`prodHtmlPlugin` — importmap · CSP 주입 (정해진 레시피 — 클로드 임의 작성 금지).** 위 `vite.config.ts` 에 함께 둔다
+(`createHash` · `Plugin` · `IMPORTMAP` import 는 위 예시 맨 위에 있다):
+
+```ts
+/** §7-2 GA4 를 넣었으면 true. 넣지 않았으면 GA 도메인을 열지 않는다. */
+const GA4 = false
+const GA4_SCRIPT = ['https://www.googletagmanager.com']
+// bare 와 *. 를 둘 다 — *.x 는 x 자체를 매칭하지 않는다(§7-2)
+const GA4_CONNECT = ['https://www.google-analytics.com', 'https://*.google-analytics.com',
+                     'https://analytics.google.com', 'https://*.analytics.google.com']
+
+/** 인라인 script 본문의 CSP hash. 정적 meta CSP 에는 nonce 를 쓸 수 없다(요청마다 값을 바꿀 서버가 없다). */
+const cspHash = (code: string) => `'sha256-${createHash('sha256').update(code, 'utf8').digest('base64')}'`
+
+/** prod 빌드의 index.html 에 CSP meta 와 importmap 을 넣는다. enabled(VENDOR_EXTERNAL)가 아니면 그대로 둔다. */
+function prodHtmlPlugin(enabled: boolean): Plugin {
+  return {
+    name: 'prod-html',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',   // Vite 가 모듈 script · modulepreload 를 넣은 뒤의 최종 HTML 을 받는다
+      handler(html) {
+        if (!enabled) return html
+        if (!/<meta\s+charset[^>]*>/i.test(html)) throw new Error('index.html 에 <meta charset> 이 없다 — CSP · importmap 을 넣을 자리')
+        const importmap = JSON.stringify('imports' in IMPORTMAP ? IMPORTMAP : { imports: IMPORTMAP })
+        // hash 대상: 넣을 importmap + index.html 의 인라인 script(GA4 로더 등). src 가 있는 script 는 'self' 가 덮는다.
+        const inline = [importmap, ...[...html.matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1])]
+        const csp = [
+          ["script-src 'self' blob:", ...inline.map(cspHash), ...(GA4 ? GA4_SCRIPT : [])].join(' '),
+          ["connect-src 'self' ws: wss:", ...(GA4 ? GA4_CONNECT : [])].join(' '),
+        ].join('; ')
+        // meta CSP 는 자기 뒤의 요소에만 걸린다 → charset 바로 뒤. importmap 도 모든 모듈 script · modulepreload 보다 앞이다.
+        const head = `<meta http-equiv="Content-Security-Policy" content="${csp}">\n    <script type="importmap">${importmap}</script>`
+        return html.replace(/<meta\s+charset[^>]*>/i, (m) => `${m}\n    ${head}`)
+      },
+    },
+  }
+}
+```
+
+- **허용을 하나도 빼지 않는다.** 하나씩 빼면 각각 막힌다(Vite 8.4.2 · Chromium 실측):
+  importmap hash → `Failed to resolve module specifier`(흰 화면) · 인라인 hash → GA4 로더가 돌지 않음 ·
+  `blob:` → SRI 로더의 `import(blob:…)` 실패 · `ws:`·`wss:` → relay 연결 거부.
+- **hash 다 — nonce 가 아니다.** meta CSP 는 빌드 산출물(정적 파일)이라 요청마다 nonce 를 바꿀 수 없다. 인라인 script 를 고친 뒤
+  다시 빌드하면 hash 도 따라간다 — 손으로 적지 않는다. 막혔다고 `'unsafe-inline'` 으로 풀지 않는다.
+- **`default-src` 는 넣지 않는다.** 넣으면 `style-src` · `img-src` · `font-src` 까지 `'self'` 로 묶여, 런타임에 `<style>` 을 넣는
+  라이브러리(sonner 등)가 막힌다. 더 조이려면 지시어를 하나씩 더하고 §14 preview 게이트로 확인한다.
+- **위치**: CSP meta 는 `<meta charset>` 바로 뒤다. importmap 은 Vite 가 빌드 끝에 첫 모듈 script(또는 modulepreload) 바로 앞으로
+  옮긴다(8.4.2 소스 · 실측) — 어느 자리든 CSP meta 뒤라 정책이 걸린다.
+- 배포 단계(웹서버 · CDN)가 `index.html` 의 인라인 script 를 바꾸면 hash 가 어긋난다. 콘솔의 CSP 위반 메시지가 필요한 hash 를 알려 준다.
 
 ### 10-2. `build:vendor` — named 재노출 shim + code splitting
 
@@ -680,7 +742,7 @@ const API_BASE = '/api'                        // ✅
 
 - **CORS** — API 서버가 `Access-Control-Allow-Origin` 을 안 주면 브라우저가 차단
   (실측 사례: protean 은 해당 헤더 없음 + 프리플라이트 `OPTIONS` **403**)
-- **CSP** — 우리 `connect-src 'self'` 에 걸림
+- **CSP** — 셸의 `VENDOR_EXTERNAL` 빌드면 `connect-src 'self' ws: wss:`(§10-1)에 걸림. 「앱」은 CSP 가 없지만 CORS 에서 막힌다
 
 상대경로면 요청이 **화면이 떠 있는 출처**로 나가고, 그걸 앞단(dev = Vite, prod = 웹서버)이 API 서버로 넘긴다.
 → **화면 코드는 dev/prod 무변경.** 배포 위치가 바뀌어도 안 고친다.
@@ -958,6 +1020,7 @@ npm run preview            # ⚠️ prod 프리뷰 — 셸(external)일 때 vend
   - `does not provide an export named '...'` (vendor named-export 소실)
   - `Calling require for '...'` / `Dynamic require` (Rolldown require)
   - `Cannot read properties of null (reading 'useState')` / `createRoot ... undefined` (react 다중 인스턴스)
+  - `violates the following Content Security Policy directive` (`VENDOR_EXTERNAL` 빌드 — §10-1 `prodHtmlPlugin`)
   - 흰 화면(#root 비어 있음)
 - vendor 번들이 named 를 노출하는지 **엔트리마다** 즉석 체크한다. `createRoot` 는 `react` 가 아니라 `react-dom/client` 의 export 라,
   한 파일에서 둘을 함께 import 하면 정상 빌드에서도 실패한다. 파일 경로는 importmap 이 가리키는 값을 그대로 쓴다:
@@ -1002,7 +1065,7 @@ npm run preview            # ⚠️ prod 프리뷰 — 셸(external)일 때 vend
 - **폰트**(§4): Geist(+Raleway) / Next 면 `next/font`.
 - **설치된 UI 라이브러리**(§5): 실제로 넣은 것만(미룬 것은 "후속" 으로 표기).
 - **i18n**(§6): 사용 시 지원 로케일 목록·fallback·리소스 경로(`src/shared/i18n/`). 미사용이면 생략.
-- **인증/애널리틱스**(§7): 사용 시 Google OAuth·GA4 규칙(시크릿은 env, GA4 CSP/localhost 가드). 미사용이면 생략.
+- **인증/애널리틱스**(§7): 사용 시 Google OAuth·GA4 규칙(시크릿은 env, GA4 localhost 가드, 셸이면 GA4 CSP). 미사용이면 생략.
 - **린트**(§8): ESLint 10 flat config(§8 에서 Oxlint 유지를 골랐으면 Oxlint) / Next 면 eslint-config-next.
 - **아키텍처 규칙**(Vite 표준): 빌드 파이프라인(§9, minify:false·정해진 레시피), importmap 공유·단일 인스턴스(§10, 셸 전용), 통신 SDK 3-API(§11, `fetch`/`WebSocket` 직접 금지). Next 면 부록 C 기준으로 대체.
 - **폴더 구조**(§12) 와 **명령어**(§14: dev/build/lint/typecheck/preview, 넣었으면 `api:types`).
@@ -1071,7 +1134,7 @@ npm run preview            # ⚠️ prod 프리뷰 — 셸(external)일 때 vend
 - i18n: i18next 26 · react-i18next 17 (ko/en/ja/zh)
 - 인증/분석: @react-oauth/google(external, 셸일 때) · GA4
 - 배포 형태: **셸(host) / 앱(self-contained)** — external 정책 결정(§1-0)
-- 아키텍처(셸): importmap external(VENDOR_EXTERNAL 게이트) · **external 목록은 손으로 적지 않고 `src/**` 스캔으로 생성(§10-0)** · **vendor named-shim(동적 Object.keys)+code splitting** · **서브패스 패키지도 splitting 으로 한 번에** · `esmExternalRequirePlugin` · **minify:false(비압축)** · prod CSP · **preview 렌더 검증 필수**
+- 아키텍처(셸): importmap external(VENDOR_EXTERNAL 게이트) · **external 목록은 손으로 적지 않고 `src/**` 스캔으로 생성(§10-0)** · **vendor named-shim(동적 Object.keys)+code splitting** · **서브패스 패키지도 splitting 으로 한 번에** · `esmExternalRequirePlugin` · **minify:false(비압축)** · prod CSP(`VENDOR_EXTERNAL` 빌드만 · 인라인은 sha256 hash · §10-1 `prodHtmlPlugin`) · 셸 번들 앱 소스 차단(`noAppsInShellBundle`) · **preview 렌더 검증 필수**
 - 통신: `@desktop/sdk` — **`client.request` = HTTP fetch(`POST {API_BASE}{topic}`, `API_BASE='/api'` 상대경로)**.
   `serverStream`/`channel` 미구현. SharedWorker 는 [향후](#11-5-향후-sharedworker)
 - API 호환: `version.json` + `useNewVersion` · `vite:preloadError` 1회 새로고침 · 개발 빌드 Deprecation 경고 ·

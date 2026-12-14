@@ -1,7 +1,7 @@
 ---
 name: create-frontend
 description: scaffold-shadcn-app으로 깐 순수 Vite+React+TS+Tailwind v4+shadcn/ui 스캐폴드 위에, 우리 기본 프로젝트(new-world 데스크톱 셸)의 표준 프론트엔드 기반을 올리는 "스캐폴드 다음 첫 작업" 레시피. "프론트 기반 잡아줘", "create-frontend", "스캐폴드 다음 셋업", "우리 표준 프론트 골격", "i18n/폰트/통신 SDK/공유 번들까지 세팅" 같은 요청에 사용. 가장 먼저 셸(호스트)/앱(자기완결) 배포 형태를 선택한다. shadcn 기본 셋업(Vite 생성·Tailwind 설치·@/ 별칭·shadcn init·기본 컴포넌트 add)은 전제로 두고 제외한다. 버전은 실행 시 최신을 조회한다. 아직 스캐폴드가 없으면 먼저 scaffold-shadcn-app을 쓴다. BE 와 따로 배포할 때의 API 호환 장치(새 버전 안내·청크 실패 새로고침·Deprecation 경고·OpenAPI 타입 생성·oasdiff CI)도 함께 깐다.
-version: 0.1.0
+version: 0.1.1
 license: AGPL-3.0-only
 compatibility:
   agents:
@@ -84,7 +84,7 @@ grep -q '@import "tailwindcss"' src/index.css && echo "tailwind v4 ✔"
 node -v && npm -v && npx -v
 ```
 
-- `.mcp.json` 에 `shadcn` MCP 가 등록돼 있는지도 확인(컴포넌트 탐색에 사용). 없으면 사용자에게 등록을 요청(에이전트가 `.mcp.json` 을 직접 쓰는 건 self-modification 가드로 막힐 수 있음).
+- `.mcp.json` 에 `shadcn` MCP 가 등록돼 있는지도 확인(컴포넌트 탐색에 사용). 없으면 `scaffold-shadcn-app` 의 「shadcn MCP 등록」 절과 같은 내용으로 등록한다(없으면 생성, 있으면 병합). 쓰기가 거부되면 그때 사용자에게 등록을 요청한다.
 
 ### 셋업이 없으면 — 어느 선행 스킬인지 판별해 사용자에게 알린다
 
@@ -114,13 +114,27 @@ test -f package.json && echo "package.json 있음"        # 기존 프로젝트 
 - **style** — 추천 `base-vega` (프로젝트 표준). 대안: `base-nova` 등.
 - **baseColor** — 추천 `olive` (프로젝트 표준). 대안: `neutral`/`zinc`/`slate`/`stone`.
 
-확정 후 `components.json` 을 프로젝트 표준으로 맞춘다.
+확정 후 스캐폴드가 다른 값(예: base-nova / neutral)으로 init 됐으면 **`shadcn apply`** 로 맞춘다. `components.json` 을 손으로
+고치지 않는다 — `style` · `baseColor` 글자만 바뀌고 CSS 토큰과 컴포넌트 코드는 따라오지 않는다.
 
-- 스캐폴드가 다른 값(예: base-nova / neutral)으로 init 됐으면 `components.json` 의 `style`·`tailwind.baseColor` 를 표준값으로 갱신하고, 필요 시 테마 토큰을 재생성한다:
+- **preset 을 정한다.** `apply` 는 preset 단위로만 적용한다. 내장 이름(`nova` · `vega` · `maia` 등 — 판마다 달라지므로
+  ui.shadcn.com 에서 확인)은 baseColor 가 정해져 있다(대부분 `neutral`). `olive` 처럼 내장 preset 에 없는 조합은
+  **ui.shadcn.com/create 에서 style · base color 를 고르면 나오는 preset 코드**를 사용자에게 받아 쓴다. 코드를 지어내지 않는다.
+- **baseColor(테마 토큰)만 바꿀 때** — `components.json` 과 CSS 만 바뀌고 `ui/*` 는 그대로다:
   ```bash
-  # 표준 컬러로 테마 토큰 재적용이 필요할 때(기존 컴포넌트 재설치)
-  printf 'y\n' | npx shadcn@latest init -f -t vite -b <base|radix>   # 라이브러리는 scaffold 선택 유지
+  npx shadcn@latest apply --preset <이름 또는 코드> --only theme -y
   ```
+- **style 까지 바꿀 때**(예: base-nova → base-vega) — `--only theme` 으로는 `style` 이 바뀌지 않는다. 전체 적용은
+  **이미 깔린 `ui/*` 컴포넌트를 전부 다시 설치해 손본 내용을 덮어쓴다.** 그래서 먼저 `git status --short` 로 커밋되지 않은
+  변경이 없는지 보고, `-y` 없이 한 번 돌려 다시 설치될 컴포넌트 목록을 사용자에게 보인 뒤(비대화형에서는 묻는 자리에서
+  아무것도 바꾸지 않고 끝난다), 동의를 받으면 `-y` 로 돌린다:
+  ```bash
+  npx shadcn@latest apply --preset <이름 또는 코드>        # 목록만 본다 — 「The following components will be re-installed」
+  npx shadcn@latest apply --preset <이름 또는 코드> -y     # 사용자 동의 뒤
+  ```
+- 🚫 `printf 'y\n' | npx shadcn@latest init -f …` 로 다시 init 하지 않는다. preset 없이는 preset 을 묻는 자리에서 아무것도
+  하지 않고 종료 코드 0 으로 끝나고, preset 을 주면 확인 없이 `ui/*` 를 덮어쓰며 `baseColor` 를 preset 값으로 되돌린다.
+- 적용 뒤 `components.json` 의 `style` · `tailwind.baseColor` 와 `git status --short` 로 바뀐 파일을 확인한다.
 - 라이브러리(base vs radix)는 scaffold 단계에서 이미 정한 값을 **유지**한다(프로젝트 표준은 `@base-ui/react` = base). 바꾸려면 사용자에게 재확인.
 
 ## 4. 폰트 (self-host 가변 폰트)
@@ -288,6 +302,29 @@ npm install @react-oauth/google
 
 표준은 **ESLint 10 flat config**. 최신 Vite react-ts 템플릿은 `oxlint` 로 스캐폴드될 수 있으므로, 표준에 맞춰 **ESLint 10 로 교체**한다(사용자에게 교체/병행 여부 확인).
 
+**설치 전에 TypeScript 판을 먼저 대조한다.** `typescript-eslint` 는 peer 로 `typescript` 범위를 정하고, 최신 TS 를 늦게 따라온다.
+Vite react-ts 템플릿은 linter 가 Oxlint 일 때 그 범위보다 높은 TS 를 깔 수 있다(ESLint 를 고르면 템플릿이 TS 를 범위 안으로 낮춘다).
+범위 밖 TS 위에서 아래 설치를 하면 `ERESOLVE` 로 멈춘다.
+
+```bash
+npm ls typescript --depth=0                          # 지금 깔린 TS
+npm view typescript-eslint peerDependencies          # typescript 범위(예: ">=4.8.4 <6.1.0")
+```
+
+- **범위 안이면** 맨 아래 설치 명령을 그대로 쓴다.
+- **범위 밖이면 설치하지 않고** `AskUserQuestion` 으로 묻는다. 🚫 `--force` · `--legacy-peer-deps` 로 넘기지 않는다 — 설치는 되지만
+  `npm run lint` 가 「typescript-eslint does not support TS x.y」로 실패한다.
+  - **Oxlint 유지** — ESLint 로 바꾸지 않고 이 단계를 건너뛴다. TS 는 그대로다. §15 `CLAUDE.md` 의 린트 항목을 Oxlint 로 적는다.
+  - **TS 를 범위 안으로 낮추고 ESLint 설치** — create-vite 가 ESLint 를 고를 때 하는 것과 같다. 범위 안 최신 판을 조회해
+    **`~x.y.z` 로 적어** 같은 명령에서 함께 설치한다(범위 문자열을 그대로 `typescript@"<범위>"` 로 주면 `package.json` 에 그 범위가
+    적혀, 뒤에 다른 패키지 설치가 TS 를 더 낮출 수 있다). 낮춘 뒤 `npx tsc -b` 가 통과하는지 본다.
+    ```bash
+    npm view "typescript@<peer 범위>" version          # 범위 안 판 목록 — 마지막이 최신
+    npm install -D typescript@~<그 판> eslint typescript-eslint eslint-plugin-react-hooks eslint-plugin-react-refresh
+    ```
+
+설치(TS 가 범위 안일 때):
+
 ```bash
 npm view eslint version typescript-eslint version eslint-plugin-react-hooks version eslint-plugin-react-refresh version
 npm install -D eslint typescript-eslint eslint-plugin-react-hooks eslint-plugin-react-refresh
@@ -318,16 +355,21 @@ build = tsc -b → build:vendor → build:apps → build:catalog → vite build
 
 ### 9-a. `build:apps` 표준 레시피 (`scripts/build-apps.mjs`)
 
-`src/apps/<id>/` 중 **`manifest.json` + `index.ts`** 가 있는 폴더를 앱으로 보고 각각 독립 번들한다.
+`src/apps/<id>/` 중 **`manifest.json` + 진입 파일(`index.tsx` 또는 `index.ts`)** 이 있는 폴더를 앱으로 보고 각각 독립 번들한다.
 
+- 진입 파일은 `index.tsx` → `index.ts` 순으로 찾는다(화면 컴포넌트를 `default` 로 내므로 보통 `index.tsx` 다 — §12).
+  **`manifest.json` 은 있는데 진입 파일이 없는 폴더는 건너뛰지 말고 오류로 멈춘다** — 조용히 빠지면 catalog 에서 앱이 사라진 것을
+  빌드가 알려 주지 않는다.
 - esbuild 옵션(고정):
   ```js
   { bundle: true, format: 'esm', platform: 'browser', target: ['es2022'],
     sourcemap: true, minify: false, jsx: 'automatic',   // React 19 automatic runtime
     external: EXTERNAL_IDS,                              // 공유 런타임은 /vendor 로(importmap 공유)
-    alias: { '@': 'src', '@desktop/sdk': 'src/shared/comms' },
+    alias: { '@': './src', '@desktop/sdk': './src/shared/comms' },   // 값은 ./ 로 시작(작업 폴더 기준) 또는 절대 경로
     metafile: true, entryNames: '[name].[hash]', assetNames: '[name].[hash]' }
   ```
+  ⚠️ alias 값을 `'src'` 처럼 `./` 없이 적으면 esbuild 가 **패키지 이름**으로 읽어 `Could not resolve "src/…"` 로 실패한다.
+  `./` 경로는 esbuild 를 실행한 폴더(프로젝트 루트) 기준으로 풀린다.
 - 산출물: `public/apps/<id>.<hash>.js`(+`.css`). metafile 입력 + 앱 폴더 내용 해시로 **증분 빌드**(`public/apps/.build-manifest.json` 캐시).
 - `jsx:'automatic'` 필수(classic 이면 "React is not defined"). jsx-runtime import 는 external → importmap 해석.
 
@@ -565,24 +607,37 @@ export default defineConfig(({ command }) => ({
 
 react 는 **CommonJS** 라, esbuild 로 bare 패키지를 그대로 ESM 번들하면 **`default` 만** 남고 `useCallback`·`createRoot` 같은 **named export 가 소실**된다. 소비자는 `import { useCallback } from 'react'` 로 named import 하므로, importmap 이 default-only 번들에 연결되는 순간 링크 에러가 난다. → 아래로 방지:
 
-1. **동적 named 재노출 shim** (하드코딩 목록 금지 — 버전 변화/`useSyncExternalStore` 등 누락 위험):
+1. **재노출 shim — 패키지가 CJS 인지 ESM 인지를 esbuild 에 물어 형태를 고른다** (하드코딩 목록 금지 — 버전 변화/`useSyncExternalStore` 등 누락 위험):
    ```js
-   // 패키지를 build 타임에 import → 실제 런타임 키를 읽어 ESM named 로 재노출
-   const mod = await import(entry)
-   const ns = mod.default ?? mod            // CJS(react: default)·ESM-named(react-dom/client) 양쪽 처리
+   // ① 판정: `export * from '<pkg>'` 를 esbuild 로 구워 metafile 의 exports 를 본다(write:false · metafile:true).
+   //    비어 있으면 CJS(react · react-dom · react-dom/client · react/jsx-runtime), 하나라도 있으면 ESM.
+   //    common = 실제 vendor 빌드와 같은 옵션(bundle · format:'esm' · platform:'browser' · 그 패키지에 쓰는 external).
+   const probe = await build({ ...common, write: false, metafile: true,
+     stdin: { contents: `export * from '${pkg}'`, resolveDir: process.cwd() } })
+   const isEsm = Object.values(probe.metafile.outputs)[0].exports.length > 0
+
+   // ② CJS → 이름을 런타임에서 읽어 구조분해로 재노출한다. `export *` 는 CJS 에서 named 를 하나도 내지 못한다.
+   const mod = await import(pkg)
+   const ns = mod.default ?? mod
    const names = Object.keys(ns).filter(k => k!=='default' && k!=='__esModule' && /^[A-Za-z_$][\w$]*$/.test(k))
-   // 생성 shim: `import * as __ns from '<pkg>'; const __m=__ns.default??__ns; export default __m; export const { ...names } = __m`
+   const cjsShim = `import * as __ns from '${pkg}'; const __m = __ns.default ?? __ns; export default __m; export const { ${names.join(', ')} } = __m`
+
+   // ③ ESM → named 는 `export *` 로, default 는 있든 없든 안전한 식으로 낸다.
+   const esmShim = `import * as __ns from '${pkg}'; export * from '${pkg}'; export default (__ns.default ?? __ns)`
    ```
+   - **두 형태를 서로 바꿔 쓰지 않는다.** ESM 형태를 react 에 쓰면 `default` 하나만 남아 이 절이 막으려는 링크 에러가 그대로 난다.
+     CJS 형태를 `default` 가 있는 ESM 패키지(i18next 등)에 쓰면 `default` 객체의 키(`constructor` · `options` …)를 named 로 잘못 낸다.
+   - ESM 인데 `default` 가 없는 패키지(`react-i18next` · `@react-oauth/google` · `@base-ui/react/*`)는 esbuild 가
+     「Import "default" will always be undefined」 **경고**를 낸다 — 오류가 아니고 그대로 둔다. `export { default } from '<pkg>'` 로 쓰면 오류로 죽는다.
 2. **react 4형제 code splitting**: `react`·`react-dom`·`react-dom/client`·`react/jsx-runtime` 을 `splitting:true` 로 **한 번에** 번들 → react/react-dom 이 **공유 chunk 1개**(단일 인스턴스) + client 가 react-dom 내부 접근 유지. (원인 C 해결)
 3. **서브패스 패키지도 `splitting:true` 로 한 번에**: `@base-ui/react` 루트 + 스캔으로 잡힌 서브패스(`/dialog`·`/menu`·`/select` …)를 **하나의 esbuild 호출**로 굽는다. 따로 구우면 `dialog.js` 와 `menu.js` 가 각자 라이브러리 속살을 복사해 가져서, 중복을 창고 안으로 옮기기만 한다. **제대로 되면 서브패스 엔트리가 각 1KB 안팎**이고 실체는 공유 chunk 에 있다 — 이게 육안 확인 포인트다.
 4. **leaf consumers**: react 계열 external + `REACT_REQUIRE_BANNER`(CJS `require('react')` → importmap 네임스페이스로 되돌림) 주입. `i18next` 는 standalone(셸 init 인스턴스를 앱의 react-i18next 가 공유). `@react-oauth/google` 은 ESM 이라 external 만.
 5. **`minify: false`** — 산출물 육안 검증 가능하게.
 
-> ⚠️ **default export 유무를 Node `import` 로 판정하지 말 것.** `exports` 필드가 없는 패키지는
+> ⚠️ **CJS/ESM 과 default export 유무를 Node `import` 로 판정하지 말 것.** `exports` 필드가 없는 패키지는
 > Node 가 `main`(CJS), esbuild 가 `module`(ESM) 을 골라 결론이 갈린다 — Node 는 interop 으로
 > `default` 를 보지만 esbuild 는 없다며 빌드가 죽는다(`@react-oauth/google` 실측).
-> 재노출 shim 은 `import * as __ns from '<pkg>'; export * from '<pkg>'; export default (__ns.default ?? __ns)`
-> 형태로 쓰면 양쪽 다 안전하다.
+> 그래서 판정은 1 의 ①처럼 **esbuild 가 본 결과**로 하고, Node `import` 는 CJS 로 판정된 패키지의 이름을 읽는 데만 쓴다.
 
 > 산출물이 named 를 실제로 노출하는지 §14 에서 `preview` + node 링크 체크로 검증한다.
 
@@ -705,8 +760,18 @@ function warnIfDeprecated(topic: string, res: Response) {
 아래는 (가) 기준이다.
 
 - `npm view openapi-typescript version` → `npm install -D openapi-typescript`.
-  ⚠ 설치 전에 `npm view openapi-typescript peerDependencies` 로 `typescript` 범위를 본다. 프로젝트 TS 가 범위 밖이면
-  `package.json` 에 `"overrides": { "openapi-typescript": { "typescript": "$typescript" } }` 를 넣는다(실행 시점 값으로 판단 — 고정하지 않는다).
+  ⚠ 설치 전에 `npm view openapi-typescript peerDependencies` 로 `typescript` 범위를 본다(실행 시점 값으로 판단 — 고정하지 않는다).
+  프로젝트 TS 가 범위 밖이면 그냥 설치는 `ERESOLVE` 로 멈춘다. 그때는 **프로젝트 TS 가 컴파일러 API 를 내는지**부터 본다 —
+  openapi-typescript 는 `typescript` 의 `ts.factory` 로 타입을 만든다:
+  ```bash
+  node -p "typeof require('typescript').factory"     # object 면 API 있음 · undefined 면 없음(TS 7 은 undefined)
+  ```
+  - **`object`** — `package.json` 에 `"overrides": { "openapi-typescript": { "typescript": "$typescript" } }` 를 넣고 설치한다.
+  - **`undefined`** — 🚫 **overrides 를 넣지 않는다.** 설치는 통과하지만 프로젝트 TS 가 그대로 주입돼 `npm run api:types` 와
+    아래 CI 「API 타입 동기화」가 `Cannot read properties of undefined (reading 'createKeywordTypeNode')` 로 실패한다.
+    `--force` · `--legacy-peer-deps` 도 같은 결과다. 이 절을 멈추고 사용자에게 알린 뒤 고르게 한다 — TS 를 API 가 있는 판으로
+    낮추거나(§8 의 「TS 를 범위 안으로 낮추고」와 같은 방법), 생성기가 그 TS 를 지원할 때까지 이 절과 아래 CI 를 뺀다.
+  - 설치 뒤에는 스펙 하나로 `npm run api:types` 를 실제로 돌려 생성되는지 확인한다(설치 성공이 실행 성공을 뜻하지 않는다).
 - 배치: `src/shared/api/spec/<모듈>.openapi.json`(스냅샷, 커밋) → `src/shared/api/gen/<모듈>.d.ts`(생성, 커밋, **손으로 고치지 않음**).
 - ESLint · oxlint 는 `src/shared/api/gen` 을 무시한다(생성 파일).
 - `package.json` scripts: `"api:types": "node scripts/gen-api-types.mjs"`.
@@ -847,20 +912,34 @@ git rev-parse --is-inside-work-tree 2>/dev/null || git init
 ```gitignore
 node_modules/
 dist/
-public/vendor/     # build:vendor 공유 번들 산출물(§10)
-public/apps/       # build:apps 산출물(§9-a)
-public/catalog/    # build:catalog 산출물(§9-b)
+# build:vendor 공유 번들 산출물(§10)
+public/vendor/
+# build:apps 산출물(§9-a)
+public/apps/
+# build:catalog 산출물(§9-b)
+public/catalog/
 .env
 .env.*
 *.local
 ```
 
+⚠️ **주석은 따로 한 줄에 쓴다.** `.gitignore` 는 줄 끝 주석을 지원하지 않는다 — `public/vendor/   # …` 처럼 쓰면 `#` 뒤까지
+패턴으로 읽혀 그 폴더가 무시되지 않고 빌드 산출물이 커밋된다. 쓴 뒤 `git check-ignore -v public/vendor/x public/apps/x public/catalog/x`
+로 세 경로가 모두 잡히는지 확인한다(파일이 없어도 판정한다).
+
 > 커밋 규칙·브랜치 네이밍은 이 스킬 범위 밖이다 — 실제 커밋 단계에서 **규칙 정본**을 따른다.
-> 정본 기본 위치: `~/.claude/rules/git-commit-message-rule.md` · `git-branch-name-rule.md`.
-> **포인터는 프로젝트 `CLAUDE.md` 에 둔다**(§15) — 전역·프로젝트 CLAUDE.md 는 합쳐져 로드되지만,
-> 프로젝트 파일은 사람도 읽는 문서라 규칙 위치가 거기 적혀 있어야 한다.
+> 이 스킬은 규칙 문서를 만들거나 함께 내지 않는다 — **이미 있는 문서를 가리킬 뿐이다.** 그래서 먼저 있는지 본다:
 >
-> ⚠️ 정본이 `~/.claude/`(개인 홈)에 있으면 **레포를 클론한 사람에게는 따라가지 않는다**.
+> ```bash
+> ls .claude/rules/git-commit-message-rule.md .claude/rules/git-branch-name-rule.md 2>/dev/null          # 프로젝트
+> ls ~/.claude/rules/git-commit-message-rule.md ~/.claude/rules/git-branch-name-rule.md 2>/dev/null      # 개인 홈
+> ```
+>
+> - **있으면** 그 경로를 프로젝트 `CLAUDE.md` 에 포인터로 둔다(§15) — 전역·프로젝트 CLAUDE.md 는 합쳐져 로드되지만,
+>   프로젝트 파일은 사람도 읽는 문서라 규칙 위치가 거기 적혀 있어야 한다.
+> - **없으면** 없는 경로를 적지 않는다. 사용자에게 규칙 문서가 다른 곳에 있는지 묻고, 없다고 하면 §15 의 「커밋·브랜치 규칙」 절을 넣지 않는다.
+>
+> ⚠️ 정본이 `~/.claude/`(개인 홈)에만 있으면 **레포를 클론한 사람에게는 따라가지 않는다**.
 > 팀과 공유해야 하는 레포면 규칙 문서를 `<프로젝트>/.claude/rules/` 로 옮기고 포인터 경로를 그쪽으로 바꾼다.
 
 ## 14. 검증
@@ -880,9 +959,19 @@ npm run preview            # ⚠️ prod 프리뷰 — 셸(external)일 때 vend
   - `Calling require for '...'` / `Dynamic require` (Rolldown require)
   - `Cannot read properties of null (reading 'useState')` / `createRoot ... undefined` (react 다중 인스턴스)
   - 흰 화면(#root 비어 있음)
-- vendor 통합 번들이 react·react-dom named 를 노출하는지 즉석 체크:
+- vendor 번들이 named 를 노출하는지 **엔트리마다** 즉석 체크한다. `createRoot` 는 `react` 가 아니라 `react-dom/client` 의 export 라,
+  한 파일에서 둘을 함께 import 하면 정상 빌드에서도 실패한다. 파일 경로는 importmap 이 가리키는 값을 그대로 쓴다:
   ```bash
-  node --input-type=module -e "import {useCallback,createRoot} from './public/vendor/react.js'"   # 에러 없이 통과해야 함
+  node --input-type=module -e "
+  import { IMPORTMAP } from './scripts/shared-externals.mjs'
+  const map = IMPORTMAP.imports ?? IMPORTMAP
+  const want = { react: 'useCallback', 'react-dom/client': 'createRoot', 'react/jsx-runtime': 'jsx' }
+  for (const [id, name] of Object.entries(want)) {
+    const m = await import('./public' + map[id])
+    const ok = typeof m[name] === 'function'
+    console.log(ok ? '✓' : '✗', id, '→', map[id], name)
+    if (!ok) process.exitCode = 1
+  }"   # 세 줄 모두 ✓ · 종료 코드 0 이어야 함
   ```
 - **dev 만으로 끝내지 말 것** — external/importmap 실패는 `preview`(prod)에서만 드러난다.
 
@@ -914,13 +1003,14 @@ npm run preview            # ⚠️ prod 프리뷰 — 셸(external)일 때 vend
 - **설치된 UI 라이브러리**(§5): 실제로 넣은 것만(미룬 것은 "후속" 으로 표기).
 - **i18n**(§6): 사용 시 지원 로케일 목록·fallback·리소스 경로(`src/shared/i18n/`). 미사용이면 생략.
 - **인증/애널리틱스**(§7): 사용 시 Google OAuth·GA4 규칙(시크릿은 env, GA4 CSP/localhost 가드). 미사용이면 생략.
-- **린트**(§8): ESLint 10 flat config / Next 면 eslint-config-next.
+- **린트**(§8): ESLint 10 flat config(§8 에서 Oxlint 유지를 골랐으면 Oxlint) / Next 면 eslint-config-next.
 - **아키텍처 규칙**(Vite 표준): 빌드 파이프라인(§9, minify:false·정해진 레시피), importmap 공유·단일 인스턴스(§10, 셸 전용), 통신 SDK 3-API(§11, `fetch`/`WebSocket` 직접 금지). Next 면 부록 C 기준으로 대체.
 - **폴더 구조**(§12) 와 **명령어**(§14: dev/build/lint/typecheck/preview, 넣었으면 `api:types`).
 - **API 호환**(§9-c · §9-d · §11-6~8): 넣은 것만. 본문은 `docs/api-compatibility.md`(§11-8) 포인터로 두고 핵심만 적는다 —
   BE 먼저 · FE 나중(새 API 를 쓰는 FE 는 BE 배포 뒤), `src/shared/api/gen` 은 손대지 않고 **배포된 판**의 스펙으로만 다시 만든다,
   응답은 Tolerant Reader 로 읽는다, 새 버전 안내를 어디에 띄우는지.
-- **커밋·브랜치 규칙**(§13) — git 을 설정했으면 **반드시 넣는다**. 단 규칙 **본문은 복붙하지 말고 정본 포인터**만:
+- **커밋·브랜치 규칙**(§13) — git 을 설정했고 **§13 에서 규칙 문서가 있는 것을 확인했으면** 넣는다(없으면 이 절을 넣지 않는다 —
+  없는 파일을 「반드시 읽으라」고 적지 않는다). 규칙 **본문은 복붙하지 말고 정본 포인터**만, 경로는 §13 에서 확인한 실제 위치로:
 
   ```markdown
   ## 커밋·브랜치 규칙
@@ -935,7 +1025,7 @@ npm run preview            # ⚠️ prod 프리뷰 — 셸(external)일 때 vend
   - 변경이 여러 type 에 걸치면 **type 별로 커밋을 나눈다**
   ```
 
-  정본 경로는 실제 설치 위치에 맞춘다(전역 `~/.claude/rules/` 가 기본. 팀 공유 레포면 `.claude/rules/` — §13 경고 참고).
+  위 경로는 예시다 — §13 에서 확인한 위치로 바꿔 적는다(개인 홈 `~/.claude/rules/` 또는 팀 공유 레포의 `.claude/rules/` — §13 경고 참고).
 
 ### 작성 원칙
 
@@ -944,7 +1034,7 @@ npm run preview            # ⚠️ prod 프리뷰 — 셸(external)일 때 vend
 - **시크릿·프라이빗 금지**: 측정 ID/클라이언트 ID 등은 env 를 가리키고 값 자체는 박지 않는다. 내부 서버 주소·계정·개인 워크플로우 등 프라이빗 정보는 넣지 않는다(레포가 public 이 될 수 있음).
 - **기존 CLAUDE.md 존중**: 이미 있으면 덮어쓰지 말고 이 프로젝트 섹션만 병합·보완한다.
 - 커밋 규칙·브랜치 네이밍은 **본문을 복붙하지 말고 포인터만** 둔다(§13).
-  예: `커밋 메시지 → ~/.claude/rules/git-commit-message-rule.md · 브랜치 → git-branch-name-rule.md`
+  예(경로는 §13 에서 확인한 위치로): `커밋 메시지 → ~/.claude/rules/git-commit-message-rule.md · 브랜치 → git-branch-name-rule.md`
   정합성(커밋 type ↔ 브랜치 접두사) 같은 **핵심 2~3줄**까지는 적어도 되지만, 표·전체 목록은 정본에 맡긴다.
 
 ### 마무리
@@ -1009,7 +1099,7 @@ npx create-next-app@latest              # App Router · TypeScript · Tailwind �
   ```
   - **Tailwind v4**: `components.json` 의 `tailwind.config` 는 **빈 문자열**(`""`)로 둔다(v4 는 config 파일 없음).
   - `components.json` 에 **`"rsc": true`**(App Router + Server Components), `"css": "app/globals.css"`(또는 `src/app/globals.css`), `baseColor`.
-- 그 뒤 §3 의 **프로젝트 표준(style/baseColor)** 은 그대로 적용 — 다만 재init 명령은 `-t vite` 대신 **`-t next`**.
+- 그 뒤 §3 의 **프로젝트 표준(style/baseColor)** 은 그대로 적용한다 — `shadcn apply` 에는 템플릿 인자가 없어 명령이 Vite 와 같다.
 
 ### C-2. 본문 단계 매핑 (Vite → Next)
 
@@ -1017,19 +1107,19 @@ npx create-next-app@latest              # App Router · TypeScript · Tailwind �
 |---|---|
 | §1-0 배포 형태 | Next 는 사실상 "앱(자기완결/SSR)" 경로 — 셸(importmap external)은 적용 안 함. |
 | §2 전제 점검 | 검사 대상이 다르다: `components.json` + `app/globals.css` 의 `@import "tailwindcss"` + `lib/utils.ts` + `tsconfig.json` 의 `@/*`. (`tsconfig.app.json`·`src/index.css` 는 Next 에 없음) |
-| §3 shadcn 표준 | 동일. 단 `rsc: true`, 재init 은 `-t next`. |
+| §3 shadcn 표준 | 동일(`shadcn apply`). 단 `rsc: true`. |
 | §4 폰트 | `@fontsource-variable/*` 도 되지만 Next 는 **`next/font`**(자동 최적화·CLS 방지)가 표준. Geist 는 `next/font/google` 의 `Geist`, Raleway 도 `next/font/google`. `app/layout.tsx` 에서 로드해 `<html className={...}>`. |
 | §5 UI 라이브러리 | 목록 동일. **인터랙티브/브라우저 API 컴포넌트(cmdk·embla·resizable-panels·react-live·big-calendar·vaul)는 `"use client"`** 가 필요. shadcn 래퍼는 이미 처리돼 있음. |
-| §6 i18n | 패턴이 다르다: App Router 는 `middleware.ts` + `app/[locale]/` 세그먼트로 로케일 라우팅(또는 `next-intl`). i18next 도 쓰지만 server/client 경계를 나눠 초기화. 로케일 **선택 UX(6-1/6-2)** 는 동일. |
+| §6 i18n | 패턴이 다르다: App Router 는 `proxy.ts`(Next 16 부터의 이름 — 15 이하는 `middleware.ts`) + `app/[locale]/` 세그먼트로 로케일 라우팅(또는 `next-intl`). i18next 도 쓰지만 server/client 경계를 나눠 초기화. 로케일 **선택 UX(6-1/6-2)** 는 동일. |
 | §7-1 OAuth | `@react-oauth/google` 은 클라이언트 전용 → `"use client"` 프로바이더로 감싼다. **external/vendor 공유(§10)는 적용 안 함**(Next 가 번들). 서버 세션이 필요하면 NextAuth/Auth.js 대안 고려를 사용자에게 안내. |
-| §7-2 GA4 | CSP 를 `vite.config.ts` 가 아니라 **`next.config` 의 `headers()`**(또는 `middleware`)로 준다. gtag 은 인라인 스니펫 대신 **`@next/third-parties` 의 `<GoogleAnalytics gaId=... />`** 를 `app/layout.tsx` 에 두는 게 표준(localhost 가드는 env 로 조건부 렌더). no-op 폴백·측정ID env·CSP bare+와일드카드 원칙은 동일. |
+| §7-2 GA4 | CSP 를 `vite.config.ts` 가 아니라 **`next.config` 의 `headers()`**(또는 `proxy` — Next 15 이하는 `middleware`)로 준다. gtag 은 인라인 스니펫 대신 **`@next/third-parties` 의 `<GoogleAnalytics gaId=... />`** 를 `app/layout.tsx` 에 두는 게 표준(localhost 가드는 env 로 조건부 렌더). no-op 폴백·측정ID env·CSP bare+와일드카드 원칙은 동일. |
 | §8 린트 | Next 는 **`eslint-config-next`** 를 쓴다(flat config 에 `next` 플러그인 포함). oxlint 교체 이슈 없음 — create-next-app 이 ESLint 로 깐다. |
 | §9 빌드 파이프라인 | **건너뛴다.** `next build`/`next dev`/`next start` 가 대체. esbuild vendor/apps/catalog·cross-env·react-compiler 수동 구성 불필요(react-compiler 는 `next.config` 옵션으로 켬). |
 | §10 공유 아키텍처 | **건너뛴다.** importmap external·`/vendor/*.js` 단일 인스턴스는 Vite 셸 전용. |
 | §11 통신 SDK | `client.request`(fetch)는 그대로 쓰되 **`"use client"`** 경계에서만 — 상대경로 `/api` 는 브라우저에서만 해석되므로 **서버 렌더 경로에서 호출 금지**(SSR 에서 부르려면 절대주소가 필요해 §11-2 원칙이 깨진다). dev proxy 는 `next.config` 의 `rewrites` 로 대체. 나중에 SharedWorker(§11-5)를 도입해도 **SSR 불가**는 동일 — 클라이언트 컴포넌트에서 `useEffect`/동적 import 로 초기화. |
 | §12 폴더 구조 | `src/apps/` 대신 App Router 의 `app/` 라우트 트리. `src/shared/`(i18n·comms·유틸)는 유지. `public/vendor/` 없음. |
 | §13 git | 동일. `.gitignore` 에 `public/vendor/` 대신 **`.next/`** 를 넣는다(create-next-app 이 이미 넣어줌 — 중복 금지). |
-| §14 검증 | `next lint` · `next build` · `next dev`(기본 3000 포트). `tsc --noEmit` 로 타입 체크(Next 는 project-references 아님). preview 게이트 불필요(external 미사용). |
+| §14 검증 | `npm run lint`(create-next-app 이 만든 `eslint` 스크립트 — Next 16 에는 `next lint` 명령이 없다) · `next build` · `next dev`(기본 3000 포트). `tsc --noEmit` 로 타입 체크(Next 는 project-references 아님). preview 게이트 불필요(external 미사용). |
 | §15 CLAUDE.md | 동일하게 작성하되 프레임워크=Next, 렌더링 디폴트(C-3), 빌드/명령어(`next build`/`next dev`), §9·§10 미적용을 반영. |
 
 ### C-3. 렌더링 방식 구현 (§1-2 선택 반영)

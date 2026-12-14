@@ -21,7 +21,9 @@
 --        psql -v ON_ERROR_STOP=1 -h <server> -p <port> -U <dba> -d <database> -f /path/to/provision-admin.sql
 --   3. Export WORKER_DB_ADMIN_URL and WORKER_DB_ADMIN_PASSWORD (README "Run the server").
 -- Placeholders other than <admin-password> (shared instance: <existing-schema>, <existing-account>, <host>) name
--- things on your server: repeat those statements once per item, as their comments say.
+-- things on your server: repeat those statements once per item, as their comments say. The admin stays LOCKED
+-- until the last statement, and the run stops while a placeholder is left — so a run that stops partway leaves
+-- no account that can log in. Fix the copy and run it again.
 --
 -- The privileges are the measured minimum: do not widen them to ALL, and on PostgreSQL do not drop the GRANT
 -- CREATE ON DATABASE line — without it the first scope fails with "permission denied for database".

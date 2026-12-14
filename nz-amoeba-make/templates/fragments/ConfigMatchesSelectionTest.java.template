@@ -79,10 +79,11 @@ class ConfigMatchesSelectionTest {
      * delete it together with this comment.
      *
      * <p>protean starts each worker from its own launcher — no component scan, so no SecurityConfig — on this app's
-     * classpath. application-worker.yml switches the security auto-configuration off for those JVMs; without it
-     * Spring Boot's default chain answers protean's readiness probe with 401 and every deploy fails with "worker
-     * health timeout". Boot skips an excluded name it cannot find without a word, so every name must resolve — a
-     * misspelling would bring the 401 back in silence. The workers' /__admin calls are then guarded by
+     * classpath (under container isolation, on the exploded bootJar). application-worker.yml switches the security
+     * auto-configuration off for those JVMs; without it Spring Boot's default chain answers protean's readiness
+     * probe with 401 and every deploy fails — "worker health timeout" under worker isolation, "container worker
+     * spawn failed" under container. Boot skips an excluded name it cannot find without a word, so every name must
+     * resolve — a misspelling would bring the 401 back in silence. The workers' /__admin calls are then guarded by
      * protean.worker.admin-auth, which is why that key is checked here too.
      */
     @Test

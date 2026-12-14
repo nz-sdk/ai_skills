@@ -132,7 +132,7 @@ services:
 
       # [OPTIONAL auto-provision] — see the GENERATOR note at the top of this file. The block runs to
       # WORKER_DB_ADMIN_PASSWORD.
-      # ★ The provisioning ADMIN connection: the account protean creates each scope's database and login with.
+      # ★ The provisioning ADMIN connection: the account through which protean provisions each scope.
       #   application.yml's fallback URL says `localhost`, which inside this container is the container itself,
       #   so the URL is required here for the same reason DB_HOST is. With the docker provisioning database
       #   (docker-compose.db.yml) the host is that database's container name — see .env.example.

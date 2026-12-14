@@ -5,15 +5,16 @@
 # To avoid passing both -f every time, put this in .env:
 #   COMPOSE_FILE=docker-compose.yml:docker-compose.local-db.yml
 #
-# Reset (the only way to re-apply the schema — see the initdb caveat at the bottom):
+# Reset (★ also removes the app's module-store volume — every deployed module goes with it; and the only way to
+# re-apply a mounted schema — see the initdb caveat at the bottom):
 #   docker compose -f docker-compose.yml -f docker-compose.local-db.yml down -v
 #
 # [jdbc module-store] GENERATOR: with protean.module-store.backend=jdbc this database holds the deployed modules.
-#   Write the Reset line as "Reset (★ also discards every deployed module — the jdbc module-store keeps them in
-#   this database):" — with data access as well, keep the original parenthetical and add that clause after a
-#   semicolon. Replace the paragraph under the app's depends_on "Long form" line with: "The app needs this
-#   database at startup: the jdbc module-store opens its pool then and stops the app with `Failed to obtain JDBC
-#   Connection` when it cannot connect, so service_healthy is required here." Then delete this note.
+#   Write the Reset line's ★ clause as "★ also discards every deployed module — the jdbc module-store keeps them
+#   in this database", and without data access (no schema to mount) drop the clause after the semicolon. Replace
+#   the paragraph under the app's depends_on "Long form" line with: "The app needs this database at startup: the
+#   jdbc module-store opens its pool then and stops the app with `Failed to obtain JDBC Connection` when it
+#   cannot connect, so service_healthy is required here." Then delete this note.
 #
 # ─────────────────────────────────────────────────────────────────────
 # ★ WHY A SEPARATE FILE RATHER THAN `profiles: [local-db]`

@@ -30,7 +30,7 @@ HAS_DB_DOCKER="{{HAS_DB_DOCKER}}"   # true | false — sample manages a DB via d
 # Never the app's file — that would start the app container on SERVER_PORT and `./gradlew run` below would then
 # die with a BindException, with no database up at all.
 DB_COMPOSE_FILE="{{DB_COMPOSE_FILE}}"
-DB_PORT_DEFAULT="{{DB_PORT_DEFAULT}}" # the vendor's port (db-vendors.yaml default_port); empty when no server DB
+DB_PORT_DEFAULT="{{DB_PORT_DEFAULT}}" # the vendor's port (db-vendors.yaml default_port); empty without a mysql / postgresql DataSource (h2, typed "other", none)
 HAS_DB_EXTERNAL="{{HAS_DB_EXTERNAL}}" # true | false — the app's DataSource is an ALREADY-RUNNING server (existing/other)
 PROVISION_DB_EXTERNAL="{{PROVISION_DB_EXTERNAL}}" # true | false — auto-provision on an ALREADY-RUNNING mysql / postgresql server
 DB_NAME="{{DB}}"                    # the database in application.yml's JDBC URL; for a provisioning-only docker DB just the compose database; unused with no database at all (only the external-DB check reads this)
@@ -152,7 +152,7 @@ if [ "${HAS_DB_EXTERNAL}" = "true" ]; then
   echo "  Reminder: apply the schema to '${DB_NAME}' before the first module deploy (no tool runs DDL)."
 fi
 
-# The provisioning ADMIN connection on an already-running server (auto-provision, SKILL.md step 7 `existing`).
+# The provisioning ADMIN connection on an already-running server (auto-provision with connection `existing`).
 # Like DB_HOST, application.yml's admin-url fallback says `localhost` because it has to be safe to publish — the
 # server's host and port live in no committed file. Nothing checks it at startup: protean opens the admin
 # connection at the first deploy into a scope, and again at every restart to bring the deployed modules back.

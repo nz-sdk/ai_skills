@@ -386,10 +386,11 @@ handler, so REST conventions work and the gate-3 probe sees the same status the 
 
 **Gate-3 probes are generated only for non-mutating operations — `GET` without a request body.** `POST`,
 `DELETE`, `PUT` and `PATCH` are never probed automatically — a probe is a real request, and an auto-generated
-`DELETE` deleted a live row on every deploy before this rule existed. Route registration is still verified separately, so nothing is lost. A `GET` probe **does** run,
-and it substitutes the path parameter's `example`: **that value must exist at deploy time**, so give the table a
-probe-only reserved row and name it in `example`. To probe a mutation deliberately, pass it yourself in
-`verification.integration` — a caller-supplied probe replaces the auto-generated one for the same method and path.
+`DELETE` deleted a live row on every deploy before this rule existed. Route registration is still verified
+separately, so nothing is lost. A `GET` probe **does** run, and it substitutes the path parameter's `example`:
+**that value must exist at deploy time**, so give the table a probe-only reserved row and name it in `example`.
+To probe a mutation deliberately, pass it yourself in `verification.integration` — a caller-supplied probe
+replaces the auto-generated one for the same method and path.
 
 ### Changing a deployed module: only add within a major version
 
@@ -509,8 +510,8 @@ carrying `mcp.read`, `mcp.write` or `mcp.admin`:
 Over MCP, the `ModuleActionAuthorizer` bean decides each `ModuleAction` on top of that: `READ` needs `mcp.read`
 (or `mcp.write`), `DEPLOY`/`UPDATE`/`DELETE`/`APPROVE` need `mcp.write`, and `CUSTOM` — config, shared-lib and
 scope writes — needs `mcp.admin`, the scope the same writes take over REST. A consumer tool is decided by the
-action it declares: the generated `amoeba.*` tools declare `READ` or `UPDATE`, and only a tool that returns
-`CUSTOM` (the SPI default for `action()`) needs `mcp.admin`.
+action it declares: one that declares `READ` or `UPDATE` takes `mcp.read` or `mcp.write`, and only a tool that
+returns `CUSTOM` (the SPI default for `action()`) needs `mcp.admin`.
 <!-- [/authorizer ONLY] -->
 
 <!-- GENERATOR: keep this paragraph only when the `authorizer` capability was NOT selected. -->

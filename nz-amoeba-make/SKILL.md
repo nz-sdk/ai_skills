@@ -6,7 +6,7 @@ compatibility:
   agents:
     - claude
 metadata:
-  version: 0.5.9
+  version: 0.5.10
 ---
 
 # Amoeba Maker
@@ -765,6 +765,10 @@ Engine:
   - the user asked for a different `authorizer` policy (`Decision.allow()` for some actions — step 8 never offers
     it) → change those rows of the authorizer test's `callers()`, keeping the DEBUG and unauthenticated rows unless
     those were opened too, and reword every README sentence that says the policy refuses those actions;
+  - `authorizer` with `protean.mcp.debug.enabled=true` → follow the `DEBUG` GENERATOR notes of the fragment and of
+    its test: DEBUG opens to `mcp.admin`. protean refuses `debug.*` by itself while the flag is off, before the
+    authorizer is asked (measured), so a refusing branch is reached only with the flag on — every debug tool
+    refused, under a message about a flag that is not off;
   - `custom_mcp_tool` generated READ-only (its `GENERATOR:` note) → the test expects `READ` and a read-only hint;
     a different `call()` → rewrite the echo test, keep the contract tests;
   - `builtin_tool_override` wraps another tool → the test's `TARGET` is the same string;

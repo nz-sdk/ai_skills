@@ -1,11 +1,13 @@
 ---
 name: scaffold-shadcn-app
 description: >-
-  Vite + React + TypeScript + Tailwind v4 + shadcn/ui 신규 프로젝트를 처음부터 스캐폴딩한다.
-  빈/신규 프로젝트에서 "shadcn 프로젝트 만들어줘", "Vite React shadcn 셋업", "프론트엔드 환경 잡아줘"
-  같은 요청에 사용. 전제조건 점검 → 프로젝트 생성 → shadcn MCP 등록 → Tailwind/별칭 → (base vs radix
-  선택) → init → 컴포넌트 추가 → 점검까지 수행한다. 버전은 실행 시 최신을 조회해 설치한다.
-version: 0.1.0
+  Vite + React + TypeScript + Tailwind v4 + shadcn/ui 신규 프로젝트를 빈 폴더에서 처음부터 스캐폴딩한다.
+  "shadcn 프로젝트 만들어줘", "Vite React shadcn 셋업", "빈 폴더에 프론트 새로 만들어줘"
+  같은 요청에 사용. 전제조건 점검 → 폴더 판정 → 프로젝트 생성 → shadcn MCP 등록 → Tailwind/별칭 →
+  컴포넌트 라이브러리 선택 → init → 컴포넌트 추가 → 점검까지 수행한다. 버전은 실행 시 최신을 조회해 설치한다.
+  이미 package.json 이 있는 React 앱이면 add-shadcn-existing 을, 스캐폴드 다음 표준 기반(i18n · 폰트 ·
+  통신 SDK 등)은 create-frontend 를 쓴다.
+version: 0.1.1
 license: AGPL-3.0-only
 compatibility:
   agents:
@@ -33,19 +35,67 @@ node -v && npm -v && npx -v
 
 ## 2. Vite + React + TS 프로젝트 생성
 
-> ⚠️ `create-vite`는 **빈 디렉터리**를 요구한다. 다른 파일(`.mcp.json` 등)을 먼저 만들면 프롬프트로 취소되므로,
-> **반드시 프로젝트 생성을 먼저** 하고 MCP 등록(3단계)은 그 뒤에 한다.
+> ⚠️ `create-vite`는 폴더가 **비었거나 `.git` 하나뿐**일 때만 그 자리에 만든다. 그 밖의 항목(`.claude/` · `.mcp.json` ·
+> `CLAUDE.md` 등)이 있으면, Claude 셸(비대화형)에서는 **묻지 않고 `Operation cancelled` 로 끝나며 종료 코드는 0** 이다.
+> 그대로 `npm install` 로 넘어가면 `package.json` 이 없어 실패하고 `package-lock.json` 만 남는다.
+> 이 스킬을 프로젝트 `.claude/skills` 링크로 쓰면 폴더에 `.claude` 가 늘 있으므로 이 경우에 해당한다.
+>
+> 🚫 **`--overwrite` 를 쓰지 않는다.** `.git` 을 뺀 전부(`.claude/` · `.mcp.json` · `CLAUDE.md` …)를 지운다.
 
-빈 디렉터리에서 Vite의 react-ts 템플릿으로 시작한다.
+### 2-1. 폴더 판정
 
 ```bash
-# 현재 디렉터리에 스캐폴딩 (최신 create-vite 사용)
-npm create vite@latest . -- --template react-ts
+ls -A                                          # 무엇이 있는지 본다
+test -f package.json && echo "package.json 있음"
+ls -A | grep -vxF '.git'                       # 아무것도 안 나오면 비었거나 .git 하나뿐
+```
+
+| 상태 | 할 일 |
+|---|---|
+| `package.json` 있음 | **멈춘다.** 기존 프로젝트이므로 `add-shadcn-existing` 을 안내한다 |
+| 비었거나 `.git` 하나뿐 | 2-2 (그 자리에 생성) |
+| 그 밖의 항목이 있음(`.claude/` · `.mcp.json` · `CLAUDE.md` · `.gitignore` 등) | 2-3 (임시 폴더에 만든 뒤 복사) |
+
+- 그 밖의 항목에 소스로 보이는 것(`src/` 등)이 있어 판정이 애매하면 `AskUserQuestion` 으로 확인한다.
+
+### 2-2. 비었거나 `.git` 하나뿐일 때
+
+```bash
+npm create vite@latest . -- --template react-ts --no-interactive
+test -f package.json || echo "생성 실패 — 멈춘다"
 npm install
 ```
 
-> ℹ️ 최신 Vite 템플릿은 이미 React 19 / Vite 8 / TS 6 / `@vitejs/plugin-react` 6 + `@types/*`를 깔아준다.
-> 4단계는 보통 마이너 갱신 수준이다.
+### 2-3. 그 밖의 항목이 있을 때 — 임시 폴더에 만든 뒤 복사
+
+```bash
+name="$(basename "$PWD")"      # 패키지 이름이 이 폴더 이름이 된다
+tmp="$(mktemp -d)"
+(cd "${tmp:?}" && npm create vite@latest "${name:?}" -- --template react-ts --no-interactive)
+test -f "$tmp/$name/package.json" || echo "생성 실패 — 멈춘다"
+
+# 겹치는 항목을 먼저 보여 준다(보통 .gitignore · README.md)
+for f in $(ls -A "$tmp/$name"); do [ -e "$f" ] && echo "겹침: $f"; done
+```
+
+- 겹치는 항목이 있으면 어떻게 할지 사용자에게 묻는다(예: `.gitignore` 는 템플릿 줄을 합친다). 확인 없이 덮어쓰지 않는다.
+- 그다음 겹치지 않는 것만 복사한다(`-n`):
+
+```bash
+cp -rn "${tmp:?}/${name:?}/." .
+test -f package.json && rm -rf "${tmp:?}"
+npm install
+```
+
+- `create-vite` 에 대상을 **절대 경로로 주지 않는다.** 현재 폴더 뒤에 이어 붙여서(`path.join`) 현재 폴더 아래에 `C/Users/...` 를 만든다.
+  그래서 위처럼 임시 폴더로 `cd` 한 뒤 이름만 준다.
+
+### 2-2 · 2-3 공통
+
+- `--no-interactive` 는 TTY 여부와 상관없이 같은 결과를 내려고 붙인다. 이때 linter 는 Oxlint, Vite DevTools 는 없음, 설치는 하지 않음이 기본이다.
+- 성공은 종료 코드가 아니라 **`package.json` 이 생겼는지**로 판단한다(취소돼도 종료 코드는 0).
+- 템플릿은 React · Vite · TypeScript · `@vitejs/plugin-react` · `@types/*` 와 linter(Oxlint)를 깔아 준다. 판은 템플릿마다
+  바뀌므로 생성 뒤 `package.json` 을 읽어 사용자에게 알린다. 4단계는 보통 마이너 갱신 수준이다.
 
 ## 3. shadcn MCP 등록 (필수)
 
@@ -64,21 +114,29 @@ MCP 변경은 Claude Code 재시작/재로딩이 필요할 수 있다.
 
 ## 4. 핵심 패키지 최신 갱신 (선택)
 
-핵심 패키지의 **최신 버전을 조회해 사용자에게 알리고** 필요 시 갱신한다:
+핵심 패키지의 **최신 버전을 조회해 사용자에게 알리고** 필요 시 갱신한다. `npm view` 는 패키지를 하나씩 조회한다
+(`npm view a version b version` 은 `a` 만 조회하고, 뒤의 이름은 필드 이름으로 읽는다):
 
 ```bash
-npm view react version react-dom vite @vitejs/plugin-react typescript @types/react @types/react-dom @types/node version
-# 알린 뒤 설치
+for p in react react-dom vite @vitejs/plugin-react typescript @types/react @types/react-dom @types/node; do
+  echo "$p $(npm view "$p" version)"
+done
+# 알린 뒤 설치 — typescript 는 여기서 올리지 않는다(아래)
 npm install react@latest react-dom@latest
-npm install -D vite@latest @vitejs/plugin-react@latest typescript@latest @types/react@latest @types/react-dom@latest @types/node@latest
+npm install -D vite@latest @vitejs/plugin-react@latest @types/react@latest @types/react-dom@latest @types/node@latest
 ```
 
 > ⚠️ `@types/react`/`@types/react-dom`는 React 메이저와 맞춰야 한다(React 19면 types도 19). 불일치 시 메이저를 고정해 재설치.
 
+> ⚠️ **`typescript` 는 템플릿이 고른 범위(`~x.y.z`)를 그대로 두고 `@latest` 로 올리지 않는다.**
+> typescript-eslint 가 TS 7 을 지원하지 않아서(peer `<6.1.0`, 2026-12 기준) create-vite 는 ESLint 를 고르면 TS 를 6 으로 고정한다.
+> 그런 프로젝트에서 `typescript@latest` 를 하면 경고만 내고 7 로 바뀐 뒤, `npm run lint` 가 「typescript-eslint does not support TS 7.0」으로 실패한다.
+> 꼭 올려야 하면 `typescript-eslint` 가 있는지 보고, 있으면 `npm view typescript-eslint peerDependencies` 범위 안에서만 올린다.
+
 ## 5. Tailwind CSS v4
 
 ```bash
-npm view tailwindcss version @tailwindcss/vite version   # 최신 알림
+for p in tailwindcss @tailwindcss/vite; do echo "$p $(npm view "$p" version)"; done   # 최신 알림
 npm install tailwindcss@latest @tailwindcss/vite@latest
 ```
 
@@ -123,24 +181,30 @@ export default defineConfig({
 
 `AskUserQuestion`으로 다음을 확정한다:
 
-1. **컴포넌트 라이브러리 (`-b` 플래그)** — 필수:
+1. **컴포넌트 라이브러리 (`-b` 플래그)** — 필수. 추천은 `base`(create-frontend 의 프로젝트 표준):
    - `base` → 컴포넌트가 **`@base-ui/react`** 프리미티브 사용
    - `radix` → 컴포넌트가 **`radix-ui`** 프리미티브 사용
-2. (선택) **baseColor** — `neutral`/`zinc`/`slate`/`gray`/`stone`.
-3. (선택) **초기 컴포넌트 세트** — 예: `button input label`. 안 정하면 init만 하고 9단계에서 추가.
+   - `aria` → 컴포넌트가 **`react-aria-components`** 사용
+   - `ui-sdk` → 컴포넌트가 **`@ui-sdk/react`**(+ `@ui-sdk/core`) 사용
+   - 선택지는 shadcn 판마다 바뀐다. 묻기 전에 `npx shadcn@latest init --help` 의 `-b` 목록으로 확인한다(위는 4.24 기준).
+2. (선택) **초기 컴포넌트 세트** — 예: `button input label`. 안 정하면 init만 하고 9단계에서 추가.
 
-> ℹ️ shadcn CLI 4.x 기준: `-b`는 **컴포넌트 라이브러리**(`radix`|`base`)를 뜻한다(예전 base **color**가 아님).
-> `-d, --defaults`는 `--template=next` + 프리셋을 기본으로 잡으므로 Vite는 `-t vite`로 덮어쓴다.
+> ℹ️ **baseColor · style 은 묻지 않는다.** 8단계는 `-d`(preset `base-nova`)로 init 하므로 `baseColor` 는 `neutral`,
+> style 은 `<라이브러리>-nova` 로 정해진다. shadcn 4.x init 에는 baseColor 플래그가 없고 preset 코드로만 바꿀 수 있다.
+> 색과 style 은 다음 단계인 `create-frontend` §3 에서 프로젝트 표준으로 정한다.
+
+> ℹ️ shadcn CLI 4.x 기준: `-b`는 **컴포넌트 라이브러리**를 뜻한다(예전 base **color**가 아님).
+> `-d, --defaults`는 `--template=next --preset=base-nova` 이므로 Vite는 `-t vite`로 덮어쓴다.
 
 ## 8. shadcn 초기화
 
 선택값으로 실행:
 
 ```bash
-npx shadcn@latest init -d -t vite -b <base|radix>
+npx shadcn@latest init -d -t vite -b <7단계에서 고른 라이브러리>
 ```
 
-- 완료 시 `components.json`, `src/lib/utils.ts`, `src/components/ui/button.tsx`(기본), CSS 테마 토큰(`@theme inline`, `:root`, `.dark`)이 생성되고 의존성(`@base-ui/react` 또는 `radix-ui`, `tw-animate-css`, `@fontsource-variable/geist` 등)이 설치된다.
+- 완료 시 `components.json`(`style: <라이브러리>-nova`, `tailwind.baseColor: neutral`), `src/lib/utils.ts`, `src/components/ui/button.tsx`(기본), CSS 테마 토큰(`@theme inline`, `:root`, `.dark`)이 생성되고 의존성(고른 라이브러리, `tw-animate-css`, `@fontsource-variable/geist` 등)이 설치된다.
 - preflight에서 Vite·Tailwind v4·import 별칭을 자동 검증한다(6단계 별칭이 맞아야 통과).
 - **비대화 팁**: 덮어쓰기 `-f`, 기존 UI 재생성 `--reinstall`, 라이브러리 전환 확인 프롬프트는 `printf 'y\n' | npx shadcn ...`.
 

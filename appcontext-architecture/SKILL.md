@@ -1,7 +1,7 @@
 ---
 name: appcontext-architecture
-description: 새 프론트엔드 프로젝트에서 셸↔앱 계약(AppContext 근간)을 세우는 실행 스킬. 항상 고정인 계약 구조(계약 3층위·주입/배럴 판별·경계·단일 인스턴스·딥링크·진입점=엔진 1개 고정)를 적용하고, 배포가 "셸+앱 따로"일 때만 붙는 조건부 규칙(앱로딩·버전게이트·SRI)을 적용하며, 물어서 정하는 선택(앱 소스·앱 경계·동시 화면 배치·주소·계약 표면)을 AskUserQuestion 으로 하나씩 물어 고른 값을 프로젝트 CLAUDE.md 에 기록한 뒤 그 갈래 레시피를 적용한다. 계약은 한 곳에서 조립하고 프로바이더 트리·셸 훅 양식을 고정 규칙으로 따르되, 셸 훅의 이름·기본값·저장키 같은 빈칸은 미리 확정해 AI 가 임의로 짜지 않게 한다. 마지막에 검증을 안내한다. "앱 계약 잡아줘", "AppContext 근간", "셸 위에 앱 올리는 규칙", "프론트 아키텍처 결정" 같은 요청에 사용. create-frontend(개발환경 세팅) 다음 단계이며, 특정 프로젝트(nz-web) 전용이 아니라 어떤 프론트에도 동일하게 적용한다.
-version: 0.1.0
+description: 새 프론트엔드 프로젝트에서 셸↔앱 계약(AppContext 근간)을 세우는 실행 스킬. 항상 고정인 계약 구조(계약 3층위·주입/배럴 판별·경계·단일 인스턴스·딥링크·진입점=엔진 1개 고정)를 적용하고, 배포가 "셸+앱 따로"일 때만 붙는 조건부 규칙(앱로딩·버전게이트·SRI)을 적용하며, 물어서 정하는 선택(앱 소스·앱 경계·동시 화면 배치·주소·계약 표면)을 AskUserQuestion 으로 하나씩 물어 고른 값을 프로젝트 CLAUDE.md 에 기록한 뒤 그 갈래 레시피를 적용한다. 계약은 한 곳에서 조립하고 프로바이더 트리·셸 훅 양식을 고정 규칙으로 따르되, 셸 훅의 이름·기본값·저장키 같은 빈칸은 미리 확정해 AI 가 임의로 짜지 않게 한다. 마지막에 검증을 안내한다. "앱 계약 잡아줘", "AppContext 근간", "셸 위에 앱 올리는 규칙", "프론트 아키텍처 결정" 같은 요청에 사용. create-frontend(개발환경 세팅) 다음 단계이며, 특정 프로젝트 전용이 아니라 어떤 프론트에도 동일하게 적용한다.
+version: 0.1.1
 license: AGPL-3.0-only
 compatibility:
   agents:
@@ -33,7 +33,7 @@ compatibility:
   "주입"으로 준다. **안 바뀌는 도구나 타입**(날짜 포맷 함수, 타입 등)은 "배럴"로 준다. 이건 **취향이 아니라
   값의 성질**이 정한다 — 그래서 AI 가 규칙대로 자동 분류하고, 사용자에게 묻지 않는다.
 - **규칙**: 판별 규칙 — *"바뀌면 화면 리렌더 필요? 예 → 주입 / 아니오(도구·타입·공유 인스턴스) → 배럴."*
-  아래 표는 이 규칙을 참조 구현(nz-web)에 적용한 **예시**다(보편 목록 아님 — 새 프로젝트는 자기 표면에 규칙을 적용):
+  아래 표는 이 규칙을 참조 구현에 적용한 **예시**다(보편 목록 아님 — 새 프로젝트는 자기 표면에 규칙을 적용):
 
   | 표면 | 주입/배럴 |
   |---|---|
@@ -46,13 +46,39 @@ compatibility:
 - **설명**: 앱이 주소·통신·i18n·셸 내부 파일을 **직접** 건드리면 안 된다(계약으로만 닿아야 함).
   또 react 같은 라이브러리를 앱이 따로 한 벌 더 가지면 **상태가 두 벌**이 되어 화면이 조용히 어긋난다 —
   그래서 공용으로 **한 벌만** 나눠 쓴다.
-- **규칙**: 앱 폴더에서 아래 grep 이 **전부 0건**(셸 내부 import 는 타입만):
+- **규칙**: 앱 폴더에서 아래 grep 이 **전부 0건**(셸 내부 import 는 `import type` 줄만 허용 — 마지막 grep 이 그 줄을 뺀다):
   ```bash
-  grep -rn "location\.\|history\."  src/apps/    # 주소는 context.route 만
-  grep -rn "fetch(\|new WebSocket"  src/apps/    # 통신은 SDK 만
-  grep -rn "i18n.init"              src/apps/    # i18n 재초기화 금지
-  grep -rn "from '@/shared\|from '@/components/shell" src/apps/  # 셸 내부 직접 import 금지
+  grep -rnE "location\.|history\."                 src/apps/   # 주소는 context.route 만
+  grep -rnE "fetch\(|new WebSocket"                src/apps/   # 통신은 SDK 만
+  grep -rnE "i18n(ext)?\..*init\(|initReactI18next" src/apps/   # i18n 재초기화 금지(`.use(…).init(` 포함)
+  # 셸 내부 직접 import 금지 — 작은따옴표 · 큰따옴표 · 동적 import() 모두
+  grep -rnE "(from|import)[[:space:]]*\(?[[:space:]]*[\"'](@/shared|@/components/shell)" src/apps/ \
+    | grep -vE "import[[:space:]]+type[[:space:]]"
   ```
+  따옴표는 두 종류를 다 본다 — shadcn 이 만든 코드는 큰따옴표다. 타입은 `import type { … }` 한 줄로 쓴다
+  (`import { type X }` 는 위반으로 잡힌다). 상대경로(`../../shared/…`)로 돌아가는 import 는 이 grep 이 못 잡는다 — 쓰지 않는다.
+  - **ESLint 를 쓰는 프로젝트면**(`eslint.config.js` 가 있으면) 같은 경계를 lint 규칙으로도 건다 — `npm run lint` 가
+    매번 본다. Oxlint 만 쓰는 프로젝트는 위 grep 이 기준이다. 아래 블록을 설정 배열에 더한다(앱 폴더에만 적용):
+    ```js
+    // eslint.config.js — tseslint 는 이미 import 돼 있다(typescript-eslint)
+    const SHELL_INTERNAL = ['@/shared', '@/shared/**', '@/components/shell', '@/components/shell/**']
+    {
+      files: ['src/apps/**/*.{ts,tsx}'],
+      plugins: { '@typescript-eslint': tseslint.plugin },
+      rules: {
+        'no-restricted-imports': 'off',
+        '@typescript-eslint/no-restricted-imports': ['error', {
+          patterns: [{ group: SHELL_INTERNAL, allowTypeImports: true,
+            message: '앱은 셸 내부를 직접 import 하지 않는다 — AppContext 나 SDK 배럴로 받는다(타입은 import type).' }],
+        }],
+        'no-restricted-syntax': ['error', {   // 동적 import() 는 위 규칙이 보지 않는다
+          selector: 'ImportExpression[source.value=/^@[/](shared|components[/]shell)([/]|$)/]',
+          message: '앱은 셸 내부를 동적 import() 로도 가져오지 않는다.',
+        }],
+      },
+    },
+    ```
+    이 규칙도 상대경로는 못 잡는다 — grep 과 같다. 앱 폴더 밖은 별칭(`@/…` · `@desktop/sdk`)으로만 가리킨다.
   `react`·SDK·UI 부품·i18n·계약 Context 는 공유 목록(external)에 넣는다.
 
 ### 1-4. 다른 화면을 열 때는 `openApp` 을 쓴다 (앱이 주소를 직접 안 만짐)
@@ -82,9 +108,82 @@ compatibility:
 - **설명**: 앱을 셸과 **따로 배포**(나중에 앱만 따로 올림)하는 경우에만 아래 셋이 필요하다. 앱을 셸에 **같이
   넣어** 한 번에 빌드하면(자기완결) 이 절은 통째로 건너뛴다 — 따로 안 배포하니 필요 없다.
 - **규칙**(`create-frontend §1-0 = 셸` **이고** 배포 형태 = 따로(catalog) 일 때만):
-  - **앱 로딩** — dev 는 소스 직접 로드(L1), prod 는 카탈로그의 외부 URL 로드(L3).
+  - **앱 로딩** — dev 는 소스 직접 로드(L1), prod 는 카탈로그의 외부 URL 로드(L3). L1 은 `import.meta.env.DEV` 가지
+    안에만 둔다 — 밖에 두면 prod 셸 번들(`dist/assets`)에 앱 소스가 통째로 들어가 앱이 두 벌이 되고 "따로 배포"가
+    무너진다. 빌드가 이를 막도록 아래 2-1 플러그인을 건다.
   - **버전 게이트** — 앱의 `sdkVersion` 이 셸의 `SDK_VERSION` 보다 크면 로딩 거부("빌드는 되는데 실행이 죽는" 것 방지).
-  - **SRI** — 앱 파일 지문(SHA-384)을 검증한 뒤 실행. 검증 도구(`crypto.subtle`)가 없는 환경(평문HTTP·사설IP)이면 검증 건너뛰고 일반 로드(폴백 필수).
+  - **SRI** — 앱 진입 파일의 지문(SHA-384)을 검증한 뒤 실행한다. **검증하지 못하면 로드하지 않는다(기본 거부)** —
+    지문 불일치 · 카탈로그에 지문 없음 · 검증 도구(`crypto.subtle`) 없음이 모두 거부다. 레시피는 아래 2-2.
+
+### 2-1. 셸 번들에 앱 소스가 섞이지 않게 한다 (빌드가 확인)
+- **설명**: 셸 번들에 `src/apps/**` 가 한 줄이라도 들어가면 빌드를 실패시킨다. **청크 개수는 보지 않는다** — 셸의
+  지연 로딩 화면(`React.lazy`)은 청크를 몇 개든 만들어도 된다(create-frontend §9-d 가 그 청크를 전제한다).
+- **규칙**: `vite.config.ts` 에 아래 플러그인을 넣고, 따로 배포하는 빌드(create-frontend §10-1 의 `VENDOR_EXTERNAL`)에만 건다.
+  ```ts
+  import { normalizePath, type Plugin } from 'vite'
+
+  function noAppsInShellBundle(): Plugin {
+    return {
+      name: 'no-apps-in-shell-bundle',
+      apply: 'build',
+      generateBundle(_options, bundle) {
+        const leaked: string[] = []
+        for (const chunk of Object.values(bundle)) {
+          if (chunk.type !== 'chunk') continue
+          for (const id of chunk.moduleIds) {
+            const file = normalizePath(id).split('?')[0]
+            if (file.includes('/src/apps/'))
+              leaked.push(`${chunk.fileName} ← ${file.slice(file.indexOf('/src/apps/') + 1)}`)
+          }
+        }
+        if (leaked.length) this.error(`셸 번들에 앱 소스가 들어갔다(${leaked.length}건): ${leaked.join(' · ')}`)
+      },
+    }
+  }
+  // plugins: [ …, ...(VENDOR_EXTERNAL ? [noAppsInShellBundle()] : []) ]
+  ```
+
+### 2-2. SRI 레시피 — 지문을 만드는 곳 · 싣는 곳 · 검증하는 곳
+- **설명**: 지문은 **빌드가 만들어 카탈로그에 싣고**, 셸 로더가 앱 파일을 받아 **대조한 뒤에만** 실행한다. 검증 도구
+  `crypto.subtle` 은 secure context(HTTPS · localhost)에만 있다. 셸을 평문 HTTP 로 서비스하면 없는데, 그때 조용히
+  일반 로드로 넘어가면 변조에 가장 약한 환경에서 검증이 꺼진다 — 그래서 **폴백을 기본으로 두지 않는다.**
+- **규칙**:
+  - **만드는 곳 · 싣는 곳** — create-frontend §9-b 의 `scripts/build-catalog.mjs` 가 앱 항목마다 진입 파일의 지문을
+    `integrity` 필드로 싣는다(이름 고정). 이 스킬이 그 스크립트에 더하는 것은 이것뿐이다.
+    ```js
+    import { createHash } from 'node:crypto'
+    import { readFileSync } from 'node:fs'
+    // 파일 바이트의 SHA-384 를 base64 로 — 브라우저 SRI 와 같은 표기
+    const sri = (file) => 'sha384-' + createHash('sha384').update(readFileSync(file)).digest('base64')
+    // 앱 항목: { id, name, entry: '/apps/<id>.<hash>.js', integrity: sri('public/apps/<id>.<hash>.js'), … }
+    ```
+  - **검증하는 곳** — 셸의 앱 로더 한 곳(prod L3 경로). 통과한 바이트를 그대로 `blob:` 모듈로 실행한다(받은 것과
+    실행하는 것이 같아야 하므로 URL 을 다시 import 하지 않는다 — create-frontend §10 CSP 의 `blob:` 이 이것 때문이다).
+    ```ts
+    // 이탈 플래그 — 프로젝트 CLAUDE.md 에 이유를 적은 경우에만 빌드에서 켠다(아래)
+    const ALLOW_UNVERIFIED = import.meta.env.VITE_ALLOW_UNVERIFIED_APPS === '1'
+
+    export async function loadVerified(url: string, integrity: string | undefined): Promise<AppModule> {
+      if (!globalThis.crypto?.subtle) {                      // secure context 가 아니다 — 검증할 수 없다
+        if (!ALLOW_UNVERIFIED) throw new Error(`앱 검증 불가(secure context 아님): ${url}`)
+        console.warn(`[shell] 검증 없이 앱을 로드한다: ${url}`)
+        return import(/* @vite-ignore */ url)
+      }
+      if (!integrity?.startsWith('sha384-')) throw new Error(`카탈로그에 지문이 없다: ${url}`)
+      const res = await fetch(url)
+      if (!res.ok) throw new Error(`앱 파일을 못 받았다(${res.status}): ${url}`)
+      const bytes = await res.arrayBuffer()
+      const digest = await crypto.subtle.digest('SHA-384', bytes)
+      const actual = 'sha384-' + btoa(String.fromCharCode(...new Uint8Array(digest)))
+      if (actual !== integrity) throw new Error(`앱 지문 불일치: ${url}`)
+      const blobUrl = URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' }))
+      try { return await import(/* @vite-ignore */ blobUrl) } finally { URL.revokeObjectURL(blobUrl) }
+    }
+    ```
+  - **이탈(비상구)** — 사내망처럼 HTTPS 를 쓸 수 없는 배포만, 팀이 프로젝트 CLAUDE.md 에 이유를 적고 빌드에서
+    `VITE_ALLOW_UNVERIFIED_APPS=1` 을 켠다. 그때만 검증 없이 로드하고 콘솔에 경고를 남긴다. **묻지 않고 켜지 않는다.**
+    이 플래그는 `crypto.subtle` 이 없을 때만 듣는다 — 있으면 켜져 있어도 항상 검증한다. 기록은 "SRI 미적용"이다(§6).
+  - 평문 HTTP 에서는 셸과 카탈로그도 함께 바뀔 수 있다. 거부는 "검증한 척"을 막을 뿐이고, 변조를 막는 것은 HTTPS 다.
 
 ---
 
@@ -128,7 +227,7 @@ compatibility:
 ### 3-5. 계약 표면 — 앱에 어떤 기능 자리를 열까 (반드시 정한다)
 - **설명**: 계약이 앱에게 열어줄 "기능 자리"를 고릅니다. 기본 자리는 항상 넣고, 나머지는 필요한 것만 고릅니다. 계약은 **자리만** 열고, 실제 기능은 나중에 상품팀이 만듭니다.
 - **`AskUserQuestion`**:
-  - **기본 자리(항상 넣음)** — 테마 · 언어 · 다른 화면 열기 · 로그인 사용자 · 통신. 대부분의 앱이 쓰는 최소 세트라 항상 넣는다. *(코드: `theme`·`setTheme`·`locale`·`localePreference`·`setLocale`·`openApp`·`user`·`comms`. `windowId` 는 3-3 에서 셸 배치 관리 시 붙음.)*
+  - **기본 자리(항상 넣음)** — 테마 · 언어 · 다른 화면 열기 · 로그인 사용자 · 통신. 대부분의 앱이 쓰는 최소 세트라 항상 넣는다. *(코드: `theme`·`setTheme`·`locale`·`localePreference`·`setLocale`·`openApp`·`user`·`comms`. `windowId` 는 3-3 에서 셸 배치 관리 시 붙음.)* 단 `user` 는 진실 공급원(인증 방식)이 정해졌을 때 넣는다 — 미정이면 지어내지 않고 보류한다(4-4).
   - **추가 자리** (`AskUserQuestion` · 여러 개 선택 가능 · header: `표면`) — 물음: *"기본 외에 열어둘 기능 자리를 고르세요(안 골라도 됨)."*
     - 위젯·설정(홈 위젯·앱 설정 패널 — 프로젝트마다 쓸 수도 안 쓸 수도) · 앱 내부 주소·창 배치·홈 복귀 · 알림·일정 · 검색·알림설정 · 원격·구독 *(코드: `widgets`·`settings` · `route`·`windows`·`exit` · `reminders`·`calendar`·`push` · `search`·`notificationSettings` · `isRemote`·구독)*
   - 고른 자리만 계약에 넣는다. 실제 기능 구현은 넣지 않는다.
@@ -156,35 +255,39 @@ compatibility:
   function AppContextRoot({ children }) {
     const { theme, setTheme } = useTheme()                       // 셸 훅 — 값(4-3)
     const { locale, localePreference, setLocale } = useLocale()  // 셸 훅 — 값(4-3)
+    const user = useUser()                                       // 셸 훅 — 값(4-3 거울형 · 로그인·로그아웃 때 바뀜)
     const context = useMemo<AppContext>(() => ({
       theme, setTheme, locale, localePreference, setLocale,      // 기본 자리(항상)
       openApp: (id, ...a) => openApp(id, ...a),
-      user: getCurrentUser(), comms: client,
+      user, comms: client,
       // 3-3 켰으면  windows: windowsApi,
       // 3-4 켰으면  route: { get, set, subscribe, launchNonce, subscribeLaunch, launchParams },
       // 3-5 추가 선택만  widgets, settings, …
-    }), [theme, setTheme, locale, localePreference, setLocale])  // ← 값만 deps(4-2)
+    }), [theme, setTheme, locale, localePreference, setLocale, user])  // ← 값만 deps(4-2)
     return <AppContextProvider value={context}>{children}</AppContextProvider>
   }
   ```
 
 ### 4-2. 값 종류별 배선 — deps 에 넣을지 규칙으로 가른다
 - **설명**: 조립할 때 각 자리를 **어떻게** 채우는지 규칙이 있다. 바뀌면 화면을 다시 그려야 하는 것
-  (테마·언어)은 **값**으로 담고, 자주 바뀌지만 화면을 다시 그릴 필요 없는 것(주소·창·번호표)은
+  (테마·언어·로그인 사용자)은 **값**으로 담고, 자주 바뀌지만 화면을 다시 그릴 필요 없는 것(주소·창·번호표)은
   **읽는 함수+구독**으로 담는다. 안 그러면 창 하나 열 때마다 계약이 통째로 새로 만들어져 화면이
   전부 다시 그려진다.
 - **규칙**:
   | 자리 | 채우는 법 | `useMemo` deps |
   |---|---|---|
-  | 테마·언어(+세터) | 셸 훅에서 **값**(4-3) | **넣는다** |
+  | 테마·언어(+세터)·사용자 | 셸 훅에서 **값**(4-3) | **넣는다** |
   | 주소·창·번호표 | **읽는 함수 + 구독**(get/subscribe) | 뺀다 |
-  | 사용자·통신·위젯·설정 | 모듈 싱글턴/고정값 | 뺀다 |
+  | 통신·위젯·설정 | 모듈 싱글턴/고정값 | 뺀다 |
+
+  사용자를 고정값으로 두지 않는다 — `useMemo` 안에서 `getCurrentUser()` 를 한 번 부르고 deps 에서 빼면, 새로고침
+  없는 로그인·로그아웃 뒤에도 앱이 옛 사용자를 받는다(§1-2 가 사용자를 "바뀌면 화면 갱신"으로 분류한 것과 어긋난다).
 
   앱 쪽은 자주 바뀌는 것을 `useSyncExternalStore(subscribe, get)` 로 읽는다.
 
 ### 4-3. 셸 훅 양식 — 값 담는 주입 표면의 상태 저장소 (틀은 고정)
-- **설명**: 테마·언어처럼 **값을 담는 주입 표면**은 셸이 그 값을 어딘가 들고 있어야 한다. 그 저장소가
-  **셸 훅**이다(테마 = `useTheme`, 언어 = `useLocale`). **앱은 이 훅을 import 하지 못하고 계약으로만
+- **설명**: 테마·언어·사용자처럼 **값을 담는 주입 표면**은 셸이 그 값을 어딘가 들고 있어야 한다. 그 저장소가
+  **셸 훅**이다(테마 = `useTheme`, 언어 = `useLocale`, 사용자 = `useUser`). **앱은 이 훅을 import 하지 못하고 계약으로만
   받는다**(경계). 어떤 표면이 셸 훅을 갖는지는 **규칙으로 정해진다**(따로 고르지 않음): "값을 담는
   주입 표면"마다 셸 훅 하나. 주소·창처럼 함수+구독으로 담는 것은 셸 훅이 아니라 모듈 스토어다.
 - **규칙**:
@@ -201,6 +304,7 @@ compatibility:
     - **state형** — 값의 **진실이 셸 안**일 때(테마) → `usePersistentState`(템플릿) 사용.
     - **거울형** — 값의 **진실이 밖 공유 인스턴스**일 때(언어=i18next, 사용자=인증 SDK) →
       `useSyncExternalStore` 로 구독(저장은 그 인스턴스가). *`usePersistentState` 를 값에 쓰지 않는다.*
+      읽는 함수는 값이 안 바뀌었으면 **같은 참조**를 돌려줘야 한다(부를 때마다 새 객체면 렌더가 끝나지 않는다).
     - 어느 형인지는 **취향이 아니라 "진실이 어디 있나"가 정한다.**
   ```tsx
   // 공통(템플릿) — templates/local-storage.ts (이 스킬에 동봉)
@@ -239,7 +343,7 @@ compatibility:
   ```
   createRoot ──── 하나뿐 (셸 진입, §1-5)
   └ 오류 경계 ─── 맨 바깥(프로바이더가 터져도 잡음)
-    └ [인증 프로바이더] ─ 쓰면
+    └ [인증 프로바이더] ─ 쓰면 (사용자 값의 출처 — 역시 조립보다 바깥)
       └ 테마 프로바이더 ┐  ← 계약이 이 값을 읽으므로
         └ 언어 프로바이더 ┤    반드시 조립보다 **바깥**
           └ [공용 프로바이더(Tooltip 등)]
@@ -251,7 +355,7 @@ compatibility:
                                      (앱은 셸 프로바이더 전부 물려받음)
   ```
   - **고정**: createRoot 하나 · 계약 조립 한 곳 · Provider 하나 · 앱은 그 아래(물려받음) ·
-    테마·언어 셸 훅 프로바이더는 조립보다 **바깥**(조립이 그 값을 읽으므로).
+    테마·언어·사용자 셸 훅 프로바이더는 조립보다 **바깥**(조립이 그 값을 읽으므로).
   - **프로젝트가 정함**: 어떤 프로바이더가 몇 개(인증·공용부품 등)·순서.
 
 ### 4-6. 선택 → 필드 대응 (조립에 무엇이 켜지나)
@@ -270,15 +374,17 @@ compatibility:
 ## 5. 검증 (맨 마지막)
 
 - **설명**: 계약을 세운 뒤 아래를 **직접 돌려** 전부 통과해야 한다. 검증 방법 자체는 어느 프로젝트에도 같다
-  (nz-web 예시로는 단위테스트 89개가 통과했다). 특히 마지막 브라우저 확인이 중요하다 — 어떤 문제는 개발
+  (참조 구현에서는 단위테스트 89개가 통과했다). 특히 마지막 브라우저 확인이 중요하다 — 어떤 문제는 개발
   서버(dev)에선 안 보이고 실제 빌드(preview)에서만 드러나기 때문이다.
 - **실행**:
   ```
-  [ ] 계약 단위테스트 green   # 3층위·표면·조립·딥링크(·따로배포면 버전게이트·SRI)
+  [ ] 계약 단위테스트 green   # 3층위·표면·조립·딥링크(·따로배포면 버전게이트·SRI — 불일치·지문 없음·crypto.subtle 없음이 모두 거부)
   [ ] typecheck              # 계약 표면 빠지면 컴파일 실패
-  [ ] lint                   # 경계 위반·스트레이 로그 0
+  [ ] 경계 grep              # §1-3 전부 0건
+  [ ] lint                   # 스트레이 로그 0 · (ESLint 면) §1-3 경계 규칙 위반 0
   [ ] build                  # prod 파이프라인
-  [ ] (셸+따로배포면) dist/assets/*.js == 1 · vendor named-export 링크 · importmap+CSP · 자원 200
+  [ ] (셸+따로배포면) build 가 no-apps-in-shell-bundle(§2-1)에 걸리지 않음 — dist/assets 에 src/apps 소스 없음(청크 개수는 무관)
+  [ ] (셸+따로배포면) 카탈로그 앱 항목마다 integrity(§2-2) · vendor named-export 링크 · importmap+CSP · 자원 200
   [ ] preview 브라우저 5조건 0건: export 소실 / require / useState=null·createRoot undefined / CSP 위반 / 흰 화면
   ```
 
@@ -292,7 +398,7 @@ compatibility:
   다음 사람이 읽고 계약 전체를 안다. AI 가 알아서 적으니 사람이 따로 채울 것은 없다.
 - **기록**: 프로젝트 CLAUDE.md 의 "계약 근간" 섹션에 아래를 적는다(create-frontend 가 이미 적은 배포형태 등은 중복하지 말고 참조):
   1. **고정 규칙(§1)** — 계약 3층위 · 주입/배럴 판별 규칙 · 경계·단일 인스턴스 · `openApp` 딥링크 · 진입점 = `default`(엔진 1개 고정, `mount` 금지).
-  2. **조건부 규칙(§2)** — 셸+따로 배포면 앱로딩·버전게이트·SRI 를 적용했다고 기록(자기완결이면 "해당 없음").
+  2. **조건부 규칙(§2)** — 셸+따로 배포면 앱로딩·버전게이트·SRI 를 적용했다고 기록(자기완결이면 "해당 없음"). SRI 는 `적용` 또는 `미적용(평문 HTTP 이탈)` 중 하나로 적고, 미적용이면 이유와 뒤집힐 조건(HTTPS 전환)을 함께 적는다(§2-2).
   3. **고른 선택(§3-1~3-5)** — 팀모델·앱경계·동시화면·주소·계약 표면(연 표면 목록). 각 선택은 `(a)채택 / (b)근거 / (c)뒤집힐 조건` 3줄.
   4. **조립·셸 훅 빈칸(§4)** — 셸 훅의 저장 키·기본값·훅 이름을 확정해 적어 AI 가 지어내지 않게 하고, 진실 공급원이 안 정해진 표면은 "보류"로 표시한다.
   5. **프로젝트 값** — 포트·도메인·로케일·모듈명 등.

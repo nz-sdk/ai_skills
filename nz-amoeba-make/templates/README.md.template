@@ -80,6 +80,24 @@ error at startup: Spring passes the literal `${…}` on as the secret, which fai
 `./setup.sh` names any missing variable before it starts the server.
 <!-- [/OPTIONAL secret envs] -->
 
+<!-- [OPTIONAL secured MCP] GENERATOR: keep the part below only when protean.mcp.authorization.resource is set;
+     otherwise delete it, with this comment. Leave `<the issuer URL>` as it is — the issuer is in no file. -->
+Export the issuer first. `application.yml` has no default for it on purpose (see [§Security](#security)), so
+`./gradlew run` without it stops at startup: `Could not resolve placeholder 'OAUTH_ISSUER_URI'`. `./setup.sh` checks
+it before it starts the server.
+
+```bash
+export OAUTH_ISSUER_URI=<the issuer URL>     # the exact `iss` its tokens carry
+```
+<!-- [/OPTIONAL secured MCP] -->
+
+<!-- [sidecar ONLY] GENERATOR: keep the paragraph below only with protean.worker.runtime=sidecar under `worker`
+     isolation when protean.worker.sidecar.shared-api is set; otherwise delete it, with this comment. -->
+Build the support jar before the first run — the commands are under
+[Module authoring rules](#module-authoring-rules). `./setup.sh` stops while a jar `protean.worker.sidecar.shared-api`
+names is missing, and `./gradlew clean` deletes `build/support.jar` with the rest of `build/`.
+<!-- [/sidecar ONLY] -->
+
 <!-- [existing provisioning server] GENERATOR: keep the part below only for auto-provision on an EXISTING mysql /
      postgresql server (not a custom dialect). Write the vendor's admin URL in the export line with `<host>` and
      `<port>` left as they are — MySQL `jdbc:mysql://<host>:<port>/?sslMode=REQUIRED`, PostgreSQL
@@ -581,6 +599,34 @@ public interface OrdersMapper extends {{PKG}}.support.BaseMapper { ... }
 Both are empty. They exist so a cross-cutting concern can be added in one file later and reach every module,
 instead of requiring an edit to each module that was already deployed. The Controller extends nothing — its seam
 is `CommonInterceptor`, which already sees module routes.
+
+<!-- [sidecar ONLY] GENERATOR: keep this part only with protean.worker.runtime=sidecar. Keep the bullet of the
+     selected isolation mode and delete the other. Keep the swagger-annotations jar only when the module classpath
+     carries it (always with interface_spec_validator). Otherwise name the support jar alone: drop "— or carries
+     `@Operation` —", ", and the swagger-annotations jar,", the `find` line and `swagger-annotations-<version>.jar`
+     on the COPY line, and write "it" for "both" / "them" / "the jars". -->
+**A sidecar worker does not see this app's classes.** It compiles a module against its own classpath, so a module
+that extends `BaseService` — or carries `@Operation` — fails to compile at its first deploy with `worker module
+deploy failed: <module id>` (an error result over MCP, a `409` over REST) and the cause in neither the answer nor
+this app's log. Put a jar of the support package, and the swagger-annotations jar, where the worker looks:
+
+```bash
+./gradlew classes
+jar cf build/support.jar -C build/classes/java/main {{PKG_PATH}}/support
+find ~/.gradle/caches -name 'swagger-annotations-*.jar'      # the jar the module classpath resolved
+```
+
+- `worker` isolation: list both in `protean.worker.sidecar.shared-api`. protean appends the value to the worker's
+  classpath, so join them with `:` (`;` on Windows, where Java needs `C:/…` paths — not the `/c/…` ones Git Bash's
+  `find` prints).
+- `container` isolation: the worker image reads only its own `/app/*` — `shared-api` is ignored there. Build an
+  image from it with the jars added, and point `protean.worker.sidecar.image` at it:
+
+  ```dockerfile
+  FROM <the image protean.worker.sidecar.image names now>
+  COPY support.jar swagger-annotations-<version>.jar /app/
+  ```
+<!-- [/sidecar ONLY] -->
 
 <!-- [data_access ONLY] GENERATOR: drop everything from here to [/data_access ONLY] when the project has no data
      access — there is no host DataSource and no transaction to speak of. Inside it, drop the part marked

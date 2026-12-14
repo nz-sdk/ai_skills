@@ -298,6 +298,7 @@ Common non-axis toggles: `admin.enabled`(true, `/platform/*` REST), `trace.enabl
 - `implementation 'org.htcom:protean:<version>'` + `spring-boot-starter-web` + (data-access) `-jdbc` + a JDBC
   driver (`runtimeOnly`, host-bundled — modules are source-only) + (strict-schema) networknt validator.
 - JDK 21 toolchain pinned for `run` (runtime `javac`).
-- Artifacts: plain jar = the library dependency; `-worker` classifier jar = sidecar process track (GitHub
-  Packages); `protean-worker` OCI image = sidecar container track (GHCR). The sidecar `shared-api` jar is
-  consumer-curated, not a protean artifact.
+- Artifacts: plain jar = the library dependency; `-worker` classifier jar = sidecar process track (Maven
+  Central, `protean-<ver>-worker.jar`); `protean-worker` OCI image = sidecar container track (GHCR). The sidecar
+  `shared-api` value is the consumer's own jars (this app's support package, the swagger jar), not a protean
+  artifact — and the container track ignores it (SKILL.md step 8, "a sidecar worker does not see this app").

@@ -12,7 +12,7 @@
 |---|---|
 | `name` | `nz-amoeba-make` |
 | 표시 이름 | Amoeba Maker |
-| `metadata.version` | `0.5.6` |
+| `metadata.version` | `0.5.7` |
 | `license` | `AGPL-3.0-only` |
 | `description` | `prototype/<name>` 아래에 실행 가능한 Protean 소비 샘플 서버를 처음부터 스캐폴딩한다. **Protean 옵션 표면 전체**(모든 `protean.*` 설정 + 모든 소비자 확장 지점 + 데이터베이스 서브플로우)를 사용자와 함께 훑고, 그에 맞는 build·config·code·infra·README 를 생성한다. Protean 을 모르는 사용자를 위해 만들어졌다 — 어떤 설정이든 기본값과 평이한 설명을 곁들여 스킬을 통해 구성할 수 있다. 새 Protean 샘플/예제 서버를 만들거나, capability 를 시험해 보거나, 다운스트림 Protean 통합을 부트스트랩할 때 사용한다. 트리거: "make a protean sample", "scaffold a protean server", "new protean example", "protean sample 만들어" |
 
@@ -423,20 +423,43 @@ inert 이므로 하나도 묻지 않는다. `scopes` 를 비워 답하면 `[defa
 - **sidecar worker runtime 은 트랙별 아티팩트가 필요하다** — `protean.worker.runtime=sidecar` 는 bootJar 를
   펼치는 embed 런타임을 외부 아티팩트로 대체하며, 필요한 키가 격리 모드에 따라 다르다:
   `worker`(프로세스 트랙) ⇒ **`worker.sidecar.jar`**(flat `-worker` uber-jar. Boot fat jar 는 동작하지 않는다 —
-  릴리스가 `worker` classifier 아티팩트로 하나를 게시하므로 사용자가 shadow 로 직접 빌드할 필요는 없다),
+  Maven Central 에 `worker` classifier 로 `protean-<ver>-worker.jar` 가 있으므로 사용자가 shadow 로 직접 빌드할
+  필요는 없다),
   `container` ⇒ **`worker.sidecar.image`**(`ghcr.io/htcom-code/protean-worker:<ver>`, 예: `:0.0.2`). 다른 쪽 키는
   해당 트랙에서 inert 다. Protean 은 이 값을 startup 이 아니라 **첫 worker spawn(첫 배포)** 시점에 해소하며,
   값이 없으면 그 자리에서 `IllegalStateException` 을 던진다. 그러니 여기서 검증하고, 배포 전에 `setup.sh` 가 다시
-  확인하게 한다. `worker.sidecar.shared-api`(프로세스 트랙 전용)는 선택이지만, 설정했다면 실제 존재하는 jar 여야
-  한다. `runtime=sidecar` + `container` 조합에서는 bootJar 단계를 **스캐폴딩하지 말 것** — 이미지가 앱 +
-  shared-api 를 함께 담고 있다.
+  확인하게 한다. `worker.sidecar.shared-api`(프로세스 트랙 전용)는 선택이지만, 설정했다면 그 안의 jar 가 모두
+  서버를 띄우기 전에 있어야 하고 `setup.sh` 가 그것을 확인한다. 생성 시점에 없는 jar 는 차단이 아니라 **경고**다:
+  support jar 는 생성된 프로젝트에서 빌드하므로(README `[sidecar ONLY]`) 아직 있을 수 없다. `runtime=sidecar` +
+  `container` 조합에서는 bootJar 단계를 **스캐폴딩하지 말 것** — 워커는 이 앱이 아니라 이미지를 띄운다.
+- **sidecar 워커는 이 앱을 보지 않는다** — 모듈을 자기 classpath 로만 컴파일한다. 프로세스 트랙은
+  `worker.sidecar.jar` 에 `worker.sidecar.shared-api` 를 더한 것이고, protean 은 그 값을 플랫폼 경로 구분자 뒤에
+  그대로 붙인다(그래서 jar 여럿은 `:` 로, Windows 에서는 `;` 로 잇는다). 컨테이너 트랙은 이미지의 `/app/*` 이고
+  `shared-api` 를 아예 읽지 않는다(0.0.2 실측). 그래서 `{{PKG}}.support.BaseService` 를 상속하는 모듈은 첫 배포에서
+  컴파일에 실패하고 — `worker module deploy failed: <id>`, MCP 로는 `isError` 결과이고 REST 로는 `409` 이며, 원인은
+  응답에도 호스트 로그에도 없다 — swagger jar 없이 `@Operation` 을 단 모듈도 그렇다(`interface_spec_validator` 의
+  gate 2 규칙이 모든 엔드포인트 모듈에 그것을 요구한다). **경고**하고 README 의 `[sidecar ONLY]` 부분들을 남긴다:
+  프로세스 트랙 — support 패키지 jar 와(모듈 classpath 에 있으면)
+  `swagger-annotations` 를 `worker.sidecar.shared-api` 에, 컨테이너 트랙 — 같은 jar 를 `/app/` 에 복사하는
+  `FROM <sidecar.image>` 파생 이미지(실측: stock 이미지는 그런 모듈을 실패시키고, 파생 이미지는 배포한다).
+  `runtime=sidecar` 를 배포 인프라 ≥ `container` 와 함께 고르면 **차단**한다: 이 스킬이 만드는 이미지에는 sidecar
+  jar 도 support jar 도 없어서, 그 워커는 모듈을 띄울 수 없다.
 - **충돌 없음** — 예: 데이터 접근 / 공유 빈 / 라이브러리 모듈을 `isolation.mode` = worker/container 와 함께
   (그 모드에서는 호스트 빈을 주입할 수 없다). 격리가 in-process 인데 `worker.*`/`bridge.*` 값이 설정된 경우
   (inert — 경고). **`protean.bridge.auth-enabled` 는 예외다 — inert 인 적이 없다.** 다음 규칙을 본다.
 - **bridge 엔드포인트를 열어 두지 않는다** — `protean.bridge.auth-enabled: true` 는 **모든** 선택에서 쓴다
   (`application.yml.template` 에 들어 있다. 묻지 않고, `ConfigMatchesSelectionTest` 에서 단언한다). 이유는
   `protean-options.yaml` 의 그 키 `desc` · `emit` 에 있다. 이 키를 `false` 로 두는 구성은, `SecurityConfig` 가
-  생성되고 `/__bridge/**` deny 가 그대로 있을 때가 아니면 **차단**한다.
+  생성되고 `/__bridge/**` deny 가 그대로 있을 때가 아니면 **차단**한다. MCP OAuth 와 `worker` 격리에서
+  `protean.worker.rpc-bridge` 를 `true` 로 두면 **차단**한다: `SecurityConfig` 의 deny 가 워커→호스트 호출을 모두
+  403 으로 거부하고, 그 규칙을 열려면 워커가 이 앱의 필터 체인에 내밀 자격 증명이 필요한데 이 스킬에는 그 설계가
+  없다. MCP OAuth 가 없으면 `SecurityConfig` 가 없고, bridge 자체 인증이 지킨다. `container` 격리에서는 이 키가
+  아무 일도 하지 않으므로(protean 0.0.2 의 `ContainerWorkerIsolation` 에는 RPC bridge 가 없다) inert 라고
+  **경고**한다.
+- **이미지는 로컬에만 있는 protean 을 해소하지 못한다** — mavenLocal 경로 좌표(2 단계: `-SNAPSHOT` 이거나 Central
+  확인에서 찾지 못한 것)를 배포 인프라 ≥ `container` 와 함께 고르면 **차단**한다. Dockerfile 은 빌드 단계 안에서
+  의존성을 해소하는데 거기에는 `~/.m2` 가 없어 이미지 빌드가 실패하고 — 그와 함께 `docker compose up --build` 와
+  CI 의 image job 도 실패한다. 인프라 `none` 이나 Maven Central 이 제공하는 좌표를 제시한다.
 - **container 격리는 생성된 이미지 안에서 돌지 않는다** — `isolation.mode=container` 이면서 배포 인프라 ≥
   `container`: **경고**한다. protean 은 워커마다 `docker` CLI 로 컨테이너를 띄우는데, 이미지에는 CLI 도 데몬
   소켓도 없다(소켓을 마운트하면 앱이 호스트 root 와 같아진다). 이미지는 그대로 빌드되고 앱도 기동하지만 모듈
@@ -700,8 +723,8 @@ infra 가 선택을 따르게 하는 셋:
   - `BaseService`(abstract, 빈)와 `BaseMapper`(interface, 빈) — 배포된 모듈의 service 와 Mapper 가 상속하는
     상위 타입. 이들은 **호스트 앱**에 있어야 한다: 모듈은 소스로 배포되고 `RuntimeCompiler` 가
     `java.class.path` 를 상속하므로, 모듈이 이름을 부른 상위 타입은 거기서 해소돼야 한다. 모듈 소스에서 이들을
-    상속하라고 사용자에게 알리고 — `worker.runtime=sidecar` 아래에서는 이 패키지가 curated shared-api jar 에
-    들어 있어야 한다고 경고한다.
+    상속하라고 사용자에게 알리고 — `worker.runtime=sidecar` 아래에서는 8 단계 「sidecar 워커는 이 앱을 보지
+    않는다」가 말하는 것을 전한다.
   - `CommonFilter`(`OncePerRequestFilter`, `@Order(HIGHEST_PRECEDENCE + 20)`) — protean 의
     `CorrelationIdFilter`/`RequestTraceFilter` 뒤, Spring Security **앞**에 자리한다. 그래서 security 가 거절하는
     요청까지 포함해 모든 요청을 보지만 Principal 은 없다.
@@ -945,11 +968,11 @@ infra 가 선택을 따르게 하는 셋:
   물려받지 않는다」. README 의 Layout 줄과 Security 문단(`[OPTIONAL worker security-off]`)이 함께 간다.
   README 템플릿은 가장 많이 고른 구성을 기준으로 쓰여 있고, 무엇을 빼거나 고쳐 쓸지는 주석이 표시한다
   (`[OPTIONAL docker DB]`, RCE 경고 다섯 판, `[MCP ONLY]`, `[REST deploy]`, `[signature ONLY]`, `[approval ONLY]`,
-  `[admin off ONLY]`, `[review ONLY]`, `[auto-provision ONLY]`, `[data_access ONLY]`, tests gate 문장, `Layout`,
-  capability 별 블록). 전부 적용한다 — 이 프로젝트에 없는 데이터베이스 · 게이트 · 파일을 다루는 절이 생성된
-  README 가 가장 흔하게 틀리는 지점이다. 「Deploy a module」 절은 이 구성에서 실제로 되는 배포를 보여야 한다:
-  8 단계 「모듈을 배포할 길이 있다」가 그 길을 정하고, README 표식이 그것을 따른다. 그 절은 번호가 아니라 제목으로
-  가리킨다 — docker DB 가 없으면 절 번호를 다시 매긴다.
+  `[admin off ONLY]`, `[review ONLY]`, `[sidecar ONLY]`, `[auto-provision ONLY]`, `[data_access ONLY]`, tests gate
+  문장, `Layout`, capability 별 블록). 전부 적용한다 — 이 프로젝트에 없는 데이터베이스 · 게이트 · 파일을 다루는
+  절이 생성된 README 가 가장 흔하게 틀리는 지점이다. 「Deploy a module」 절은 이 구성에서 실제로 되는 배포를
+  보여야 한다: 8 단계 「모듈을 배포할 길이 있다」가 그 길을 정하고, README 표식이 그것을 따른다. 그 절은 번호가
+  아니라 제목으로 가리킨다 — docker DB 가 없으면 절 번호를 다시 매긴다.
 - **`docs/api-compatibility.md`**(`interface_spec_validator` 를 골랐을 때) — repo 공용
   [reference/api-compatibility.md](../reference/api-compatibility.md) 를 프로젝트에 그 이름으로 복사한다(정책
   문서가 스스로 그렇게 요구한다). README 의 "Changing a deployed module" 절이 그 파일을 가리키게 한다. 사용자가

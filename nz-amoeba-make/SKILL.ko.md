@@ -12,7 +12,7 @@
 |---|---|
 | `name` | `nz-amoeba-make` |
 | 표시 이름 | Amoeba Maker |
-| `metadata.version` | `0.5.8` |
+| `metadata.version` | `0.5.9` |
 | `license` | `AGPL-3.0-only` |
 | `description` | `prototype/<name>` 아래에 실행 가능한 Protean 소비 샘플 서버를 처음부터 스캐폴딩한다. **Protean 옵션 표면 전체**(모든 `protean.*` 설정 + 모든 소비자 확장 지점 + 데이터베이스 서브플로우)를 사용자와 함께 훑고, 그에 맞는 build·config·code·infra·README 를 생성한다. Protean 을 모르는 사용자를 위해 만들어졌다 — 어떤 설정이든 기본값과 평이한 설명을 곁들여 스킬을 통해 구성할 수 있다. 새 Protean 샘플/예제 서버를 만들거나, capability 를 시험해 보거나, 다운스트림 Protean 통합을 부트스트랩할 때 사용한다. 트리거: "make a protean sample", "scaffold a protean server", "new protean example", "protean sample 만들어" |
 
@@ -503,8 +503,10 @@ inert 이므로 하나도 묻지 않는다. `scopes` 를 비워 답하면 `[defa
     grant 테이블을 내준다.
   - **JDBC 드라이버** — 벤더의 `driver_dep` 를 `build_deps` 에 더한다. protean 은 두 드라이버를 `optional` 로
     선언하므로 따라오지 않고, 없으면 admin 연결에 드라이버가 없다. embed 런타임의 워커도 같은 classpath 에서
-    가져간다. `worker.runtime=sidecar` 면 드라이버가 sidecar 아티팩트 안에 이미 있어야 하는데 이 스킬은 그것을
-    확인할 수 없다 — **경고**한다.
+    가져간다. custom dialect 는 좌표가 없다: 대신 `build.gradle.template` 의 주석 처리한 REQUIRED 줄을 쓰고(그
+    GENERATOR), 사용자가 채우기 전에는 첫 배포가 실패한다고 **경고**한다 — 드라이버를 말하지 않는
+    `admin DB credentials failed validation` 으로(실측, 로그에도 원인이 없다). `worker.runtime=sidecar` 면 드라이버가
+    sidecar 아티팩트 안에 이미 있어야 하는데 이 스킬은 그것을 확인할 수 없다 — **경고**한다.
   - **container 격리 + docker DB** — `protean.worker.container.network={{NAME_KEBAB}}-db_default` 와
     `protean.worker.container.db-host=` DB 컨테이너 이름(`protean-{{NAME}}-mysql` / `protean-{{NAME}}-postgres`)을
     **강제**하고 그렇게 말한다. DB compose 파일은 포트를 `127.0.0.1` 에만 열고, Linux 에서 워커 컨테이너는 기본값
@@ -1115,7 +1117,8 @@ Docker 도 필요 없다. 그래서 실패는 기계 탓이 아니라 생성물 
   그 머리말, admin 비밀번호는 저장소 밖 사본에만 넣는다) — 그리고 벤더의 `warning`(MySQL 공유 인스턴스:
   `limits` 전부)을 출력한다. 이어서 `export WORKER_DB_ADMIN_URL=<7 단계에서 입력한 host 와 port 를 넣은 admin
   URL>`(custom dialect 는 아니다, 입력한 URL 이 fallback 이다)과 `export WORKER_DB_ADMIN_PASSWORD=<…>`.
-  인프라 ≥ `container` 면 이것이 `.env` 의 값이다.
+  인프라 ≥ `container` 면 이것이 `.env` 의 값이다. custom dialect 는 파일이 없다. 대신 `build.gradle` 의 주석
+  처리한 `runtimeOnly '<your JDBC driver>'` 를 첫 배포 전에 채워야 한다고 말한다.
 - 바꾼 뒤에는 `./gradlew test` 를 다시 — 10 단계가 방금 돌린 스위트다(그 결과를 한 줄로 함께).
 - 첫 커밋 전에 `git update-index --chmod=+x gradlew setup.sh` — 모든 수준. `.gitattributes` 가 고칠 수 없는
   mode bit 다(9 단계).

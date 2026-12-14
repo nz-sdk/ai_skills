@@ -40,6 +40,12 @@ dependencies {
     // GENERATOR: a DataSource that only backs the jdbc module-store, or a provisioning database
     // (protean.worker.db.auto-provision), takes the driver line ALONE, with a one-line comment saying which
     // of the two it serves — protean brings the jdbc starter itself.
+    // GENERATOR: a provisioning database with a CUSTOM dialect (step 7) has no coordinate to write. Instead of a
+    // driver line, write the three lines after `>` below as they are — comments — for the user to fill in (the
+    // README's "The JDBC driver is yours to add" points at them):
+    //   > // REQUIRED (auto-provision, custom dialect): your database's JDBC driver. protean marks its drivers
+    //   > // optional, so the admin connection has none until this line is filled in and uncommented.
+    //   > // runtimeOnly '<your JDBC driver>'
     // implementation 'org.springframework.boot:spring-boot-starter-jdbc'
     // runtimeOnly '<vendor driver coordinate>'
 

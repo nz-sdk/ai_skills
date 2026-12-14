@@ -3,15 +3,19 @@
 --   <<statements>> with `provision_admin.<vendor>.statements` from db-vendors.yaml VERBATIM — for MySQL on a
 --   shared instance `shared_instance.statements` instead — with <admin-username> and (PostgreSQL) <database>
 --   filled in, in the statements and the warning alike. Replace <<warning>> with that entry's `warning` as `-- `
---   lines; for a shared instance add ALL of `limits` under it, and keep the "Placeholders other than" sentence
---   below only then. Leave <admin-password> as it is: the password is never typed into the skill, and this
---   file is committed. In step 2 keep the client line of the vendor (PostgreSQL: <database> filled in) and delete
---   the other; below, keep the vendor's guard, drop the `[vendor] ` tag from its comment line, and delete the other
---   guard with its comment line. Delete this note.
+--   lines — for a shared instance ALL of `limits` in its place: the warning describes a dedicated instance, whose
+--   admin reads every schema, which is what the shared-instance statements take away. Keep the whole
+--   "Placeholders other than" paragraph below (through "run it again.") only for a shared instance — its lock
+--   sentence is true of no other file. Leave <admin-password> as it is: the password is never typed into the
+--   skill, and this file is committed. For PostgreSQL write "schema and its role" for "database and its account"
+--   in the first paragraph below; for MySQL end the "measured minimum" sentence at "ALL." In step 2
+--   keep the client line of the vendor (PostgreSQL: <database> filled in) and delete the other; below, keep the
+--   vendor's guard, drop the `[vendor] ` tag from its comment line, and delete the other guard with its comment
+--   line. Delete this note.
 --
 -- Creates the provisioning ADMIN account that application.yml names under protean.worker.db (admin-username; the
--- password comes from WORKER_DB_ADMIN_PASSWORD). Auto-provision creates each scope's database or schema and its
--- account through this account, at the first deploy into it.
+-- password comes from WORKER_DB_ADMIN_PASSWORD). Auto-provision creates each scope's database and its account
+-- through this account, at the first deploy into it.
 --
 -- Run it ONCE, as a DBA, before the first deploy:
 --   1. Copy it OUTSIDE the repository and, in the copy only, replace <admin-password> with the value you will
@@ -21,7 +25,9 @@
 --        psql -v ON_ERROR_STOP=1 -h <server> -p <port> -U <dba> -d <database> -f /path/to/provision-admin.sql
 --   3. Export WORKER_DB_ADMIN_URL and WORKER_DB_ADMIN_PASSWORD (README "Run the server").
 -- Placeholders other than <admin-password> (shared instance: <existing-schema>, <existing-account>, <host>) name
--- things on your server: repeat those statements once per item, as their comments say.
+-- things on your server: repeat those statements once per item, as their comments say. The admin stays LOCKED
+-- until the last statement, and the run stops while a placeholder is left — so a run that stops partway leaves
+-- no account that can log in. Fix the copy and run it again.
 --
 -- The privileges are the measured minimum: do not widen them to ALL, and on PostgreSQL do not drop the GRANT
 -- CREATE ON DATABASE line — without it the first scope fails with "permission denied for database".

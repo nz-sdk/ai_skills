@@ -6,7 +6,7 @@ compatibility:
   agents:
     - claude
 metadata:
-  version: 0.5.8
+  version: 0.5.9
 ---
 
 # Amoeba Maker
@@ -506,8 +506,11 @@ Check, and fix or stop on each:
     account the grant tables.
   - **the JDBC driver** — add the vendor's `driver_dep` to `build_deps`. protean declares both drivers
     `optional`, so it does not arrive transitively and the admin connection has no driver without it; the
-    workers of the embed runtime take theirs from the same classpath. With `worker.runtime=sidecar` the driver
-    has to be inside the sidecar artifact already, which this skill cannot check — **warn**.
+    workers of the embed runtime take theirs from the same classpath. A custom dialect names no coordinate:
+    write `build.gradle.template`'s commented REQUIRED line instead (its GENERATOR) and **warn** that the first
+    deploy fails until the user fills it in — as `admin DB credentials failed validation`, which names no driver
+    (measured; the log has no cause either). With `worker.runtime=sidecar` the driver has to be inside the
+    sidecar artifact already, which this skill cannot check — **warn**.
   - **container isolation + docker DB** — **force** `protean.worker.container.network={{NAME_KEBAB}}-db_default`
     and `protean.worker.container.db-host=` the DB container's name (`protean-{{NAME}}-mysql` /
     `protean-{{NAME}}-postgres`), and say so. The DB compose file publishes its port on `127.0.0.1` only, and on
@@ -1136,7 +1139,9 @@ every command byte-for-byte** — a translated or "tidied" command is one the us
   deploy (its header says how; the admin password goes into a copy outside the repository) — and print the
   vendor's `warning` (MySQL shared instance: all of `limits`); then `export WORKER_DB_ADMIN_URL=<the admin URL
   with the host and port typed in step 7>` (not for a custom dialect, whose typed URL is the fallback) and
-  `export WORKER_DB_ADMIN_PASSWORD=<…>`. At infra ≥ `container` these are the `.env` values.
+  `export WORKER_DB_ADMIN_PASSWORD=<…>`. At infra ≥ `container` these are the `.env` values. A custom dialect
+  gets no file; say instead that `build.gradle`'s commented `runtimeOnly '<your JDBC driver>'` has to be filled
+  in before the first deploy.
 - `./gradlew test` again after any change — the suite step 10 just ran (and its result, in one line).
 - `git update-index --chmod=+x gradlew setup.sh` before the first commit, at every level — a mode bit
   `.gitattributes` cannot fix (step 9).

@@ -100,7 +100,9 @@ application {
     mainClass = '{{PKG}}.Application'
 }
 
-// Pin the JDK 21 launcher for `run` (runtime javac).
+// Pin the Java 21 launcher for `run` (runtime javac). It takes whatever Java 21 installation Gradle finds — a JRE
+// 21 too, and then every module fails to compile with `no system JavaCompiler`. Install a JDK; setup.sh refuses a
+// JRE for this reason. With no Java 21 at all, the toolchain resolver in settings.gradle downloads a JDK.
 // NOTE: run the server with `./gradlew run` (exploded classpath). Do NOT `java -jar` the bootJar — the runtime
 // module compiler reads java.class.path and cannot see a fat jar's nested BOOT-INF/lib.
 tasks.named('run') {

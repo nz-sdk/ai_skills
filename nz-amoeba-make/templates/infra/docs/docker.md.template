@@ -6,8 +6,10 @@
                                 "OAUTH_ISSUER_URI is not this app's address" section and its troubleshooting rows.
        [OPTIONAL server DB]   — for h2 or no data access delete the DB_* rows; for a typed "other" vendor keep
                                 only DB_USER and DB_PASSWORD. (A jdbc module-store DataSource counts as a
-                                server DB.) With no spring.datasource at all also delete the troubleshooting row
-                                "First module deploy fails on the database".
+                                server DB.) With no spring.datasource at all, or an h2 one (embedded: no
+                                credentials to get wrong, no server to be down), also delete the troubleshooting
+                                row "First module deploy fails on the database" — or, with the jdbc module-store,
+                                its replacement below.
        [existing server]      — with {{HAS_DB_EXTERNAL}} true (an existing mysql / postgresql server) the DB_PORT
                                 row reads Default `none`, Required **Yes**: docker-compose.yml guards it with :?.
        [OPTIONAL auto-provision] — keep the two WORKER_DB_ADMIN_* rows, the "Scope provisioning" section and its
@@ -42,6 +44,8 @@
                                 "App refuses to start: `Failed to obtain JDBC Connection` | the jdbc
                                 module-store connects at startup — the database is down or a `DB_*` value
                                 is wrong". WITHOUT jdbc delete the jdbc "Teardown" paragraph instead.
+       [h2 file ONLY]         — keep the `…-h2-data` row of "Volumes" only with an h2 DataSource in `file` mode.
+       <<secret-envs>> · <<callback-envs>> — rows in "Environment variables", as the comment there says.
      Then make the Quick start comment below name only the values that are left. -->
 
 ## Quick start
@@ -64,6 +68,19 @@ docker compose logs -f
        by a human (no tool runs DDL). To gain a throwaway local database, add a service to
        `docker-compose.yml` and point `DB_HOST` at it.
 
+     For a typed "other" vendor write instead:
+       **There is no local-database sidecar in this project.** It was generated against an already-running
+       database whose JDBC URL is written whole in `application.yml`, so no `docker-compose.local-db.yml` and no
+       `init/*.sql` were emitted, and the schema is applied by a human (no tool runs DDL). To point the container
+       at another database, override the URL with `SPRING_DATASOURCE_URL`.
+     For h2 write instead:
+       **There is no database server in this project.** H2 runs inside the app, and Spring Boot applies
+       `src/main/resources/schema.sql` at every start. The database is the file under `/app/data` in the
+       container, kept in the `{{NAME_KEBAB}}-h2-data` volume.
+     — in `mem` mode end it instead with "It is held in memory: every start of the container begins with an
+     empty database."; with h2 only for the jdbc module-store (no schema.sql) write "protean creates its
+     module-store tables at startup" for the schema.sql clause. With either vendor the jdbc module-store
+     sentence above applies as well.
      With NO spring.datasource at all (no data access, no jdbc module-store) delete the block and write nothing
      in its place — "an already-running database" would describe one that does not exist. With the docker
      PROVISIONING database write instead:
@@ -75,9 +92,19 @@ Standalone, with a local database sidecar instead of an external server:
 docker compose -f docker-compose.yml -f docker-compose.local-db.yml up -d --build
 ```
 
+<!-- [h2 file ONLY] GENERATOR: with an h2 `file` DataSource and no jdbc module-store, end the first paragraph
+     below with "— and the H2 database in the `{{NAME_KEBAB}}-h2-data` volume with them". -->
 Teardown: `docker compose down` keeps the module-store volume; `docker compose down -v` discards every
 deployed module.
 
+<!-- [jdbc module-store] GENERATOR: write the paragraph below for this database, then delete this note. An
+     existing server or a typed "other" one: as it stands. Under the local-db overlay add ", except that the
+     sidecar overlay's `down -v` also removes `{{NAME_KEBAB}}-mysql-data` (postgresql: `…-postgres-data`) — the
+     database they are in" before the full stop. h2 `file`: "With `protean.module-store.backend: jdbc` the
+     deployed modules live in the H2 file in the `{{NAME_KEBAB}}-h2-data` volume: `down` keeps them, `down -v`
+     discards them with the rest of the database." h2 `mem`: "With `protean.module-store.backend: jdbc` the
+     deployed modules live in an in-memory H2 database: every start of the container — after `down`, an
+     `up --build` or a crash — begins without them." -->
 With `protean.module-store.backend: jdbc` the deployed modules live in the database rather than in that volume,
 so `down -v` no longer loses them.
 
@@ -130,6 +157,11 @@ Dockerfile does `mkdir -p /var/lib/protean/modules && chown` before declaring th
 | `DB_PASSWORD` | `spring.datasource.password` | none | **Yes** |
 | `WORKER_DB_ADMIN_URL` | `protean.worker.db.admin-url` — the provisioning admin JDBC URL `[OPTIONAL auto-provision]` | a `localhost` URL, wrong in a container | **Yes** |
 | `WORKER_DB_ADMIN_PASSWORD` | `protean.worker.db.admin-password` `[OPTIONAL auto-provision]` | none in a container | **Yes** |
+<!-- <<secret-envs>> one row per secret env name of step 9 other than WORKER_DB_ADMIN_PASSWORD, e.g.
+       | `BRIDGE_SECRET` | `protean.bridge.secret` (no fallback) | none | **Yes** |
+     <<callback-envs>> one row per environment variable amoeba.deploy-callback.headers references, e.g.
+       | `GITLAB_TOKEN` | a deploy-webhook header (`amoeba.deploy-callback.headers`) | empty — the webhook call then fails and the deploy result's `callbackStatus` says so | No |
+     No such name ⇒ delete this comment. -->
 | `DB_QUERY_URL` / `_USER` / `_PASSWORD` | `amoeba.db-query.datasource.*` — the query tools' own account `[db_query_tools ONLY]` | empty → the app's own `spring.datasource` account | No (recommended) |
 | `PROTEAN_MODULESTORE_DIR` | `protean.module-store.dir` | `/var/lib/protean/modules` | No |
 | `JAVA_OPTS` | JVM flags | `-XX:MaxRAMPercentage=75.0` | No |
@@ -231,6 +263,7 @@ alone.
 |---|---|---|
 | `{{NAME_KEBAB}}-modules` | the deployed-module store | every deployed module is gone |
 | `{{NAME_KEBAB}}-mysql-data` | sidecar database data (overlay only) | database contents are gone |
+| `{{NAME_KEBAB}}-h2-data` | the H2 database file `[h2 file ONLY]` | database contents are gone — with the jdbc module-store, every deployed module too |
 
 ## Healthcheck
 

@@ -115,6 +115,22 @@ jobs:
       SECURED_MCP: '{{OAUTH}}'
       DB_VENDOR: '{{DB_VENDOR}}'
       DB_EXTERNAL: '{{HAS_DB_EXTERNAL}}'
+      # ★ SECRETS COME IN HERE, NEVER THROUGH .env. compose takes a value from its own process environment
+      #   literally, while a line written into .env first passes through the shell (an unquoted heredoc expands `$`
+      #   and RUNS backticks) and then through compose's .env parser (quotes, ` #`, surrounding spaces). Fifteen
+      #   awkward values — `$`, `${…}`, `$(…)`, backticks, quotes, spaces, ` #`, backslashes — all reached the
+      #   container byte for byte this way. Job level, not the Deploy step alone: every `docker compose` command,
+      #   `ps` and `logs` included, interpolates docker-compose.yml and stops on an empty :? value.
+      # GENERATOR: keep only the lines this configuration reads, and delete this note — DB_PASSWORD with a server
+      #   DB (mysql | postgresql | other), WORKER_DB_ADMIN_PASSWORD with protean.worker.db.auto-provision. Replace
+      #   <<secret-envs>> with one `NAME: ${{ secrets.NAME }}` line per secret env name of step 9 other than
+      #   WORKER_DB_ADMIN_PASSWORD, and <<callback-envs>> with one such line per environment variable that
+      #   amoeba.deploy-callback.headers references; no such name ⇒ delete the marker. With no line left, delete
+      #   the ★ paragraph too.
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      WORKER_DB_ADMIN_PASSWORD: ${{ secrets.WORKER_DB_ADMIN_PASSWORD }}
+      # <<secret-envs>>
+      # <<callback-envs>>
 
     steps:
       # ★ The label alone is not enough — anyone can attach a label to any runner in the GitHub UI, and a new
@@ -160,9 +176,11 @@ jobs:
           IMAGE_TAG=${{ github.sha }}
           EOF
           # Only the keys this configuration reads are written and required — the same set docker-compose.yml
-          # guards with :?. DB_PORT falls back to the VENDOR's port ({{DB_PORT_DEFAULT}}, not always 3306) only for a
-          # docker database; an existing server's port is in no committed file, so there it is required too.
+          # guards with :?. DB_PORT falls back to this database vendor's own default port only for a docker
+          # database; an existing server's port is in no committed file, so there it is required too. Secrets are
+          # NOT written here — they reach compose through the job's env (above); this step only checks them.
           required=""
+          required_secrets=""
           if [ "$SECURED_MCP" = "true" ]; then
             cat >> .env <<EOF
           OAUTH_ISSUER_URI=${{ vars.OAUTH_ISSUER_URI }}
@@ -181,34 +199,37 @@ jobs:
           DB_HOST=${{ vars.DB_HOST }}
           DB_PORT=$db_port
           DB_USER=${{ vars.DB_USER }}
-          DB_PASSWORD=${{ secrets.DB_PASSWORD }}
           EOF
-              required="$required DB_HOST DB_USER DB_PASSWORD"
+              required="$required DB_HOST DB_USER"
+              required_secrets="$required_secrets DB_PASSWORD"
               ;;
             other)
               # A typed JDBC URL carries its own host and port; only the account is injected.
               cat >> .env <<EOF
           DB_USER=${{ vars.DB_USER }}
-          DB_PASSWORD=${{ secrets.DB_PASSWORD }}
           EOF
-              required="$required DB_USER DB_PASSWORD"
+              required="$required DB_USER"
+              required_secrets="$required_secrets DB_PASSWORD"
               ;;
           esac
           # [OPTIONAL auto-provision] GENERATOR: keep the next five lines only when
           #   protean.worker.db.auto-provision is true — docker-compose.yml guards both values with :?.
           cat >> .env <<EOF
           WORKER_DB_ADMIN_URL=${{ vars.WORKER_DB_ADMIN_URL }}
-          WORKER_DB_ADMIN_PASSWORD=${{ secrets.WORKER_DB_ADMIN_PASSWORD }}
           EOF
-          required="$required WORKER_DB_ADMIN_URL WORKER_DB_ADMIN_PASSWORD"
-          # <<secret-envs>> GENERATOR: replace this comment with two lines per secret env name of step 9 other
-          #   than WORKER_DB_ADMIN_PASSWORD — an `echo` that appends NAME=<its Actions secret> to .env, and
-          #   `required="$required NAME"`. SKILL.md step 9 (deployment infra) has the exact lines. Each name is
-          #   written literally: Actions cannot index `secrets` by a shell variable. No such name ⇒ delete this.
+          required="$required WORKER_DB_ADMIN_URL"
+          required_secrets="$required_secrets WORKER_DB_ADMIN_PASSWORD"
+          # <<secret-envs>> GENERATOR: replace this comment with one line per secret env name of step 9 other than
+          #   WORKER_DB_ADMIN_PASSWORD — `required_secrets="$required_secrets NAME"` — each also carried by the job's
+          #   env above. No such name ⇒ delete this. (<<callback-envs>> names are never required: the webhook fails
+          #   open and reports a missing token as `callbackStatus`.)
           # Values are never echoed — only WHICH key is empty. compose's :? guards would catch this too, but
           # their message appears at container-creation time, so seeing it here reads better.
           for k in $required; do
             grep -q "^${k}=.\+$" .env || { echo "::error::${k} is empty. Check Settings ▸ Secrets and variables ▸ Actions (docs/ci-cd.md)"; exit 1; }
+          done
+          for k in $required_secrets; do
+            [ -n "${!k}" ] || { echo "::error::${k} is empty. Check Settings ▸ Secrets and variables ▸ Actions (docs/ci-cd.md)"; exit 1; }
           done
 
       # [OPTIONAL provision-db network] GENERATOR: keep this step only with a docker provisioning database
@@ -257,31 +278,26 @@ jobs:
       - name: Smoke
         run: |
           set -e
+          # An unsecured sample publishes its port on the server's loopback only (docker-compose.yml), so nothing
+          # off that machine — this runner included — can reach it, by design. The healthy container above is its
+          # readiness signal.
+          if [ "$SECURED_MCP" != "true" ]; then
+            echo "unsecured sample — port published on loopback only; host smoke and discovery checks skipped"
+            exit 0
+          fi
           host="${{ vars.SERVER_HOST || 'localhost' }}"
           port="${{ vars.SERVER_PORT || '{{PORT}}' }}"
           base="http://${host}:${port}"
           echo "smoke target: ${base}"
           # ★ Probe protected-resource, never /.well-known/oauth-authorization-server — that exists only on an
           #   Authorization Server and is 404 here, so this loop would spin to timeout.
-          # ★ That document exists only on a SECURED app. An unsecured one is probed for "answers HTTP at all"
-          #   (any status; 000 is curl's "no connection") and the discovery checks below are skipped.
-          if [ "$SECURED_MCP" = "true" ]; then ready_path="/.well-known/oauth-protected-resource"; else ready_path="/"; fi
+          ready_path="/.well-known/oauth-protected-resource"
           for i in $(seq 1 60); do
             code=$(curl -s -o /dev/null -w '%{http_code}' "${base}${ready_path}" || true)
-            ready=no
-            if [ "$SECURED_MCP" = "true" ]; then
-              if [ "$code" = "200" ]; then ready=yes; fi
-            else
-              case "$code" in ''|000) ;; *) ready=yes ;; esac
-            fi
-            if [ "$ready" = "yes" ]; then echo "smoke ok after $((i*2))s (GET ${ready_path} → ${code})"; break; fi
+            if [ "$code" = "200" ]; then echo "smoke ok after $((i*2))s (GET ${ready_path} → ${code})"; break; fi
             if [ "$i" = "60" ]; then echo "smoke failed: no response within 120s"; exit 1; fi
             sleep 2
           done
-          if [ "$SECURED_MCP" != "true" ]; then
-            echo "unsecured sample — discovery checks skipped"
-            exit 0
-          fi
 
           # ★ TWO AXES, checked separately (this document has no `issuer` field):
           #     resource              = the deployed app        (${base}/platform/mcp)
@@ -324,8 +340,8 @@ jobs:
         if: failure()
         run: docker compose logs --tail=200
 
-      # Do not leave .env in the workspace. The next run overwrites it anyway, but this shrinks the window in
-      # which a plaintext password sits on the runner's disk.
+      # Do not leave .env in the workspace. It holds no secret (those come in through the job's env), but the
+      # next run should start from nothing rather than from the last deploy's values.
       - name: Scrub .env
         if: always()
         run: rm -f .env

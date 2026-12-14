@@ -12,7 +12,7 @@
 |---|---|
 | `name` | `nz-amoeba-make` |
 | 표시 이름 | Amoeba Maker |
-| `metadata.version` | `0.5.7` |
+| `metadata.version` | `0.5.8` |
 | `license` | `AGPL-3.0-only` |
 | `description` | `prototype/<name>` 아래에 실행 가능한 Protean 소비 샘플 서버를 처음부터 스캐폴딩한다. **Protean 옵션 표면 전체**(모든 `protean.*` 설정 + 모든 소비자 확장 지점 + 데이터베이스 서브플로우)를 사용자와 함께 훑고, 그에 맞는 build·config·code·infra·README 를 생성한다. Protean 을 모르는 사용자를 위해 만들어졌다 — 어떤 설정이든 기본값과 평이한 설명을 곁들여 스킬을 통해 구성할 수 있다. 새 Protean 샘플/예제 서버를 만들거나, capability 를 시험해 보거나, 다운스트림 Protean 통합을 부트스트랩할 때 사용한다. 트리거: "make a protean sample", "scaffold a protean server", "new protean example", "protean sample 만들어" |
 
@@ -831,9 +831,20 @@ infra 가 선택을 따르게 하는 셋:
     provisioning database is up」 단계와 `docs/ci-cd.md` 의 「Before the first deploy」 절에도 붙어 있다).
     `<<secret-envs>>` — `{{SECRET_ENVS}}` 의 이름 중 `WORKER_DB_ADMIN_PASSWORD` 를 뺀 것마다 한 줄씩. 호스트
     경로가 `setup.sh` 에서 검사하는 secret 을 컨테이너 경로에서도 필수로 만든다. compose 파일에서는
-    `NAME: ${NAME:?set NAME in .env}`, `.env.example` 에서는 빈 `NAME=`, `deploy.yml` 에서는
-    `echo "NAME=${{ secrets.NAME }}" >> .env` 와 `required="$required NAME"` 한 쌍이다. `ci.yml` 에는 필요 없다:
-    그 스모크는 모듈을 배포하지 않고, protean 은 이 값들을 그때에만 읽는다.
+    `NAME: ${NAME:?set NAME in .env}`, `.env.example` 에서는 빈 `NAME=`, `deploy.yml` 에서는 job `env:` 줄
+    `NAME: ${{ secrets.NAME }}` 과 `required_secrets="$required_secrets NAME"` 이다 — `.env` 에 줄로 쓰지 않는다.
+    그러면 값이 셸과 compose 의 `.env` 파서를 지나며 `$` · backtick · 따옴표 · 앞뒤 공백이 바뀐다(실측).
+    `docs/docker.md` 와 `docs/secrets.md` 에 행을 더한다. `ci.yml` 에는 필요 없다: 그 스모크는 모듈을 배포하지
+    않고, protean 은 이 값들을 그때에만 읽는다.
+    `<<callback-envs>>` — `amoeba.deploy-callback.headers` 가 참조하는 환경변수마다 한 줄씩
+    (`PRIVATE-TOKEN: ${GITLAB_TOKEN:}` 이면 `GITLAB_TOKEN`), 어디에도 `:?` 를 붙이지 않는다: webhook 은 fail-open
+    이라 토큰이 없으면 컨테이너가 멈추는 대신 `callbackStatus` 로 드러나야 한다. compose 는 `NAME: ${NAME:-}`,
+    `.env.example` 은 빈 `NAME=`, `deploy.yml` 은 job `env:` 줄만(필수 아님), `docs/docker.md` 와
+    `docs/secrets.md` 에 행.
+    `[h2 file ONLY]` — h2 DataSource 가 `file` 모드면(데이터 접근이든 jdbc module-store 의 것이든) `/app/data` 아래
+    파일에 named volume 을 준다: compose 의 마운트와 volume, Dockerfile `mkdir` 의 `/app/data`(named volume 은
+    마운트 지점의 소유권을 이미지에서 물려받는다), `docs/docker.md` 「Volumes」의 행. 없으면 DB 가 컨테이너 자체
+    레이어에 있어 `down` · `up --build` 로 다시 만들 때마다 사라진다 — jdbc 에 저장한 모듈도 함께.
     `[existing server]` — `{{HAS_DB_EXTERNAL}}` 가 true 이고 DataSource 가 mysql / postgresql 이면(직접 입력한
     `other` 벤더에는 바꿀 `DB_PORT` 줄이 없다) `DB_PORT` 도 `DB_HOST` 처럼 fallback 이 없다:
     `.env.example` 에서 비우고, compose 에서 `:?`, `docs/docker.md` 에서 `none` / 필수, `docs/secrets.md` 에 행을
@@ -960,8 +971,9 @@ infra 가 선택을 따르게 하는 셋:
 - **wrapper** — 새 디렉토리에서 `gradle wrapper --gradle-version 8.14.5` 로 준비한다(또는 기존 것을 복사).
 - **`settings.gradle`**(항상) — `templates/settings.gradle.template` 에서. 아무것도 이 파일을 참조하지 않아
   빠뜨리기 쉬운데, 잃는 것은 `rootProject.name` 만이 아니다: **foojay toolchain resolver** 가 여기 들어 있고
-  그것이 JDK 21 없는 머신에 JDK 21 을 프로비저닝한다. 빠지면 `setup.sh` 의 JDK 21 사전점검이, 하필 그
-  resolver 가 존재하는 이유인 fresh-clone 상황에서 실패한다.
+  그것이 JDK 21 없는 머신에 JDK 21 을 프로비저닝한다. `setup.sh` 는 그것을 믿고 더 낮은 JDK 를 경고로만
+  통과시킨다(실측: JDK 17 머신에서 build · run · 모듈 배포가 된다). 빠지면 그 머신은 첫 `./gradlew` 호출에서
+  실패한다.
 - **`README.md`**(템플릿에서 — 선택된 capability 를 나열), **`.gitignore`**, **`Application.java`**.
 - **`application-worker.yml`**(MCP OAuth + `worker`/`container` 격리에 `worker.runtime=embed`)
   — `templates/application-worker.yml.template` 에서 `src/main/resources/` 로. 8 단계 「워커는 `SecurityConfig` 를
@@ -979,7 +991,9 @@ infra 가 선택을 따르게 하는 셋:
   값을 주지 않으면 「정할 것」 빈칸은 팀 몫으로 남긴다. 이 경로는 skills 저장소 전체를 설치했을 때(README 의
   방법) 풀린다. 이 스킬 폴더만 복사해 파일이 없으면, 기억으로 써내지 말고 그렇다고 알린 뒤 복사를 건너뛴다.
 - **`setup.sh`**(항상 — **마지막** 산출물) — `templates/setup.sh.template` 에서 만들고 `chmod +x`. 이 구성
-  그대로를 위한 Linux/Ubuntu 설치·실행 스크립트다: preflight(javac 로 JDK 21 확인, gradlew, SNAPSHOT 이면
+  그대로를 위한 Linux/Ubuntu 설치·실행 스크립트다: preflight(JDK — 없거나 JRE 면 멈추고, 21 보다 낮으면
+  toolchain 이 21 을 받으므로 경고, JRE 21 은 `run` 의 launcher 가 그것을 골라 모듈이 `no system JavaCompiler` 로
+  실패하므로 거부(실측) — gradlew, SNAPSHOT 이면
   mavenLocal 의 protean jar, docker DB 면 Docker 데몬 + compose, `worker.runtime=sidecar` 면 sidecar 아티팩트,
   포트 사용 가능 여부) → `docker compose -f {{DB_COMPOSE_FILE}} up -d --wait`(docker DB 인 경우) →
   `./gradlew run`. `{{DB_COMPOSE_FILE}}` 과 `{{DB_PORT_DEFAULT}}`(위)를 채운다.

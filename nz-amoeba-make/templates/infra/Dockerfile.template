@@ -77,6 +77,9 @@ COPY --from=build /opt/java/openjdk /opt/java/openjdk
 # ★ The module-store directory is created and chowned IN THE IMAGE. A named volume inherits the ownership of
 #   its mount point as it exists in the image — without this the volume is created root-owned and the non-root
 #   process cannot write modules, which fails at the first deploy rather than at startup.
+# GENERATOR: [h2 file ONLY] with an h2 `file` DataSource add `/app/data` to the mkdir below and name it in the ★
+#   paragraph ("The module-store directory and the H2 data directory are created …") — docker-compose.yml mounts
+#   a named volume there, with the same ownership trap. Delete this note either way.
 RUN useradd -r -u 1001 -m -d /home/app app \
  && mkdir -p /app /var/lib/protean/modules \
  && chown -R app:app /app /var/lib/protean

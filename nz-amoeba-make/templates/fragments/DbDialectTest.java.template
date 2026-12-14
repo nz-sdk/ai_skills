@@ -8,7 +8,8 @@
 //     whose data must survive;
 //   - detachScope is data-safe: it may drop the login, never the database/schema;
 //   - dropScope and destroyScope really remove the database/schema;
-//   - scopedUrl points at the scope, whether or not the admin URL ends in a slash.
+//   - scopedUrl points at the scope, whether or not the admin URL ends in a slash, and keeps the admin URL's
+//     parameters after it (they carry its TLS setting).
 //
 // GENERATOR: if the vendor adaptation drops a scope some other way (DROP OWNED, a stored procedure), widen DROPS_DATA
 // to match it rather than deleting the check.
@@ -79,6 +80,15 @@ class ExampleDialectTest {
         assertFalse(scoped.equals(adminUrl), "the scoped URL must differ from the admin URL");
         assertEquals(scoped, dialect.scopedUrl(adminUrl + "/", SCOPE), "a trailing slash must not change the URL");
         assertFalse(scoped.contains("//" + SCOPE), scoped);
+    }
+
+    @Test
+    void scopedUrlKeepsTheAdminUrlsParametersAfterTheScope() {
+        // The skill writes a MySQL-style admin URL as jdbc:…://<host>:<port>/?sslMode=…, and protean passes it whole.
+        String scoped = dialect.scopedUrl("jdbc:vendor://db.internal:3306/?sslMode=REQUIRED", SCOPE);
+        int query = scoped.indexOf('?');
+        assertTrue(query > 0 && scoped.substring(0, query).endsWith("/" + SCOPE), scoped);
+        assertEquals("?sslMode=REQUIRED", scoped.substring(query), "the workers keep the admin URL's TLS setting");
     }
 
     /** Every String argument the dialect passed to the admin JdbcTemplate — execute, update, batchUpdate alike. */

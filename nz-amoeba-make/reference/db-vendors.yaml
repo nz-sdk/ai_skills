@@ -174,7 +174,8 @@ provision_admin:
       requires: "MySQL 8.0.16+ (partial_revokes, SYSTEM_USER)"
       statements: |
         -- 1. While partial_revokes is ON, % and _ in a database-level grant are no longer wildcards (measured:
-        --    a grant on `app\_%`.* stopped covering app_one). List the grants that could be relying on that:
+        --    a grant on `app\_%`.* stopped covering app_one). List the grants that could be relying on that
+        --    (`mysql.session` on `performance_schema` always shows: it means that one schema, nothing to do):
         SELECT User, Host, Db FROM mysql.db WHERE Db LIKE '%\\%%' OR Db LIKE '%\\_%';
         -- 2. Turn it on, and keep it on across restarts (it cannot be turned off again while a revoke exists):
         SET PERSIST partial_revokes = ON;
@@ -186,8 +187,9 @@ provision_admin:
         GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, REFERENCES, INDEX, ALTER, CREATE TEMPORARY TABLES,
           LOCK TABLES, EXECUTE, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, EVENT, TRIGGER, CREATE USER
           ON *.* TO '<admin-username>'@'%' WITH GRANT OPTION;
-        -- 4. Take the system schema and EVERY existing schema away from it. Repeat the second statement once per
-        --    schema, and again for every schema created later:
+        -- 4. Take the system schema and EVERY existing schema away from it — `sys` and every business schema, but
+        --    not `information_schema` or `performance_schema` (MySQL refuses those: ERROR 1044). Repeat the
+        --    second statement once per schema, and again for every schema created later:
         REVOKE SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, REFERENCES, INDEX, ALTER, CREATE TEMPORARY TABLES,
           LOCK TABLES, EXECUTE, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, EVENT, TRIGGER
           ON `mysql`.* FROM '<admin-username>'@'%';

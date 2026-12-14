@@ -504,7 +504,8 @@ inert 이므로 하나도 묻지 않는다. `scopes` 를 비워 답하면 `[defa
   - **JDBC 드라이버** — 벤더의 `driver_dep` 를 `build_deps` 에 더한다. protean 은 두 드라이버를 `optional` 로
     선언하므로 따라오지 않고, 없으면 admin 연결에 드라이버가 없다. embed 런타임의 워커도 같은 classpath 에서
     가져간다. custom dialect 는 좌표가 없다: 대신 `build.gradle.template` 의 주석 처리한 REQUIRED 줄을 쓰고(그
-    GENERATOR), 사용자가 채우기 전에는 첫 배포가 실패한다고 **경고**한다. `worker.runtime=sidecar` 면 드라이버가
+    GENERATOR), 사용자가 채우기 전에는 첫 배포가 실패한다고 **경고**한다 — 드라이버를 말하지 않는
+    `admin DB credentials failed validation` 으로(실측, 로그에도 원인이 없다). `worker.runtime=sidecar` 면 드라이버가
     sidecar 아티팩트 안에 이미 있어야 하는데 이 스킬은 그것을 확인할 수 없다 — **경고**한다.
   - **container 격리 + docker DB** — `protean.worker.container.network={{NAME_KEBAB}}-db_default` 와
     `protean.worker.container.db-host=` DB 컨테이너 이름(`protean-{{NAME}}-mysql` / `protean-{{NAME}}-postgres`)을

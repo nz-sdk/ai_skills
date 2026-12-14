@@ -18,6 +18,8 @@ public class ExampleDialect implements DbDialect {
 
     @Override
     public String id() {
+        // GENERATOR: return the dialect id typed in step 7 — the value written as protean.worker.db.dialect — and
+        // delete this note.
         return "example"; // matches protean.worker.db.dialect (or overrides a built-in by its id)
     }
 
@@ -52,7 +54,17 @@ public class ExampleDialect implements DbDialect {
 
     @Override
     public String scopedUrl(String adminUrl, String name) {
-        // adminUrl e.g. jdbc:mysql://host:3306 → append the scoped DB name.
-        return adminUrl.replaceAll("/*$", "") + "/" + name;
+        // protean passes the WHOLE admin URL, parameters included — e.g. jdbc:mysql://host:3306/?sslMode=REQUIRED.
+        // The scope's database goes in the path and the parameters stay after it, so the workers keep the admin
+        // URL's TLS setting: jdbc:mysql://host:3306/<scope>?sslMode=REQUIRED. Appending the scope to the whole URL
+        // gives …/?sslMode=REQUIRED/<scope>, which no driver accepts (measured: every worker connection failed while
+        // the deploy read ACTIVE). A database already in the admin URL's path is replaced by the scope's.
+        int query = adminUrl.indexOf('?');
+        String base = query < 0 ? adminUrl : adminUrl.substring(0, query);
+        String params = query < 0 ? "" : adminUrl.substring(query);
+        int authority = base.indexOf("//");
+        int path = authority < 0 ? -1 : base.indexOf('/', authority + 2);
+        String server = path < 0 ? base : base.substring(0, path);
+        return server + "/" + name + params;
     }
 }

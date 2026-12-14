@@ -201,12 +201,13 @@ public class SecurityConfig {
      * <p><b>{@code /__bridge/**} is denied, not left to permitAll.</b> protean's component scan registers its
      * {@code BridgeController} ({@code POST /__bridge/invoke}) on every host that is not a worker. It turns the
      * request body into {@code Class.forName} → {@code getBean} → a reflective method call — the worker-to-host RPC
-     * of the worker/container isolation modes. Its own guard ({@code BridgeAuthFilter}) loads only with
-     * {@code protean.bridge.auth-enabled=true}. protean defaults that to false, and with it false and this rule left
-     * to permitAll ANYONE can call any method of any host bean (e.g. read a secret through {@code Environment}) —
-     * measured on a production server running this same chain. This app's application.yml sets it true, so the
-     * filter answers an unauthenticated call with 401 as well; the deny is the second lock, the one that does not
-     * hang on that single line. In-process isolation has no worker, so nothing legitimate calls it.
+     * of the worker isolation mode (protean 0.0.2's container mode has none). Its own guard
+     * ({@code BridgeAuthFilter}) loads only with {@code protean.bridge.auth-enabled=true}. protean defaults that to
+     * false, and with it false and this rule left to permitAll ANYONE can call any method of any host bean (e.g. read
+     * a secret through {@code Environment}) — measured on a production server running this same chain. This app's
+     * application.yml sets it true, so the filter is a lock of its own; this deny is the one that does not hang on
+     * that single line, and it answers first (403, not the filter's 401). Nothing legitimate calls the endpoint
+     * here: in-process isolation has no worker, and this app's workers do not use the bridge (next paragraph).
      *
      * <p>Workers calling the host ({@code protean.worker.rpc-bridge=true}) cannot pass this rule, and this app was
      * generated without them. Opening it means replacing the deny with the bridge's own auth (auth-mode

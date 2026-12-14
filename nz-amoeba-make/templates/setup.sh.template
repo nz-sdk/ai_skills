@@ -189,7 +189,7 @@ if [ "${WORKER_RUNTIME}" = "sidecar" ]; then
       case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) CP_SEP=';' ;; *) CP_SEP=':' ;; esac
       IFS="${CP_SEP}" read -r -a SHARED_API_JARS <<< "${SIDECAR_SHARED_API}"
       for jar in "${SHARED_API_JARS[@]}"; do
-        [ -f "${jar}" ] || err "sidecar shared-api jar not found: ${jar}"
+        [ -f "${jar}" ] || err "sidecar shared-api jar not found: ${jar} (this app's support jar: README 'Module authoring rules' builds it)"
       done
       echo "  sidecar shared-api: ${SIDECAR_SHARED_API} OK"
     fi

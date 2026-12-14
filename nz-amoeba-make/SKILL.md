@@ -424,20 +424,23 @@ Check, and fix or stop on each:
   `:0.0.2`). The other key is inert for that track. Protean resolves this at the **first worker spawn (first
   deploy)**, not at startup — a missing value throws
   `IllegalStateException` there, so validate it here and let `setup.sh` re-check it before anything is deployed.
-  `worker.sidecar.shared-api` (process track only) is optional; if set, every jar in it must exist. With
+  `worker.sidecar.shared-api` (process track only) is optional; if set, every jar in it must exist before the
+  server starts, which `setup.sh` checks. At generation a missing one is a **warning**, not a block: the support
+  jar is built from the generated project (README `[sidecar ONLY]`), so it cannot exist yet. With
   `runtime=sidecar` + `container`, do **not** scaffold the bootJar step — the workers run the image, not this app.
 - **a sidecar worker does not see this app** — it compiles a module against its own classpath only. The process
   track's is `worker.sidecar.jar` plus `worker.sidecar.shared-api`, which protean appends verbatim after the
   platform path separator (so several jars are `:`-joined, `;`-joined on Windows); the container track's is the
   image's `/app/*`, and it reads no `shared-api` at all (measured on 0.0.2). So a module that extends
-  `{{PKG}}.support.BaseService` fails to compile at its first deploy — `409`, with the cause in neither the answer
-  nor the host log — and so does one carrying `@Operation` without the swagger jar, which
-  `interface_spec_validator`'s gate-2 rule makes every endpoint module carry. **Warn**, and keep the README's
-  `[sidecar ONLY]` paragraph: process track — a jar of the support package, plus `swagger-annotations` when the
-  module classpath has it, listed in `worker.sidecar.shared-api`; container track — a derived image
-  `FROM <sidecar.image>` that copies the same jars into `/app/` (measured: the stock image fails such a module,
-  the derived one deploys it). **Block** `runtime=sidecar` with deployment infra ≥ `container`: the image this
-  skill builds carries neither the sidecar jar nor the support jar, so no worker of it can start a module.
+  `{{PKG}}.support.BaseService` fails to compile at its first deploy — `worker module deploy failed: <id>`, an
+  `isError` result over MCP and a `409` over REST, with the cause in neither the answer nor the host log — and so
+  does one carrying `@Operation` without the swagger jar, which `interface_spec_validator`'s gate-2 rule makes
+  every endpoint module carry. **Warn**, and keep the README's `[sidecar ONLY]` parts: process track — a jar of
+  the support package, plus `swagger-annotations` when the module classpath has it, listed in
+  `worker.sidecar.shared-api`; container track — a derived image `FROM <sidecar.image>` that copies the same jars
+  into `/app/` (measured: the stock image fails such a module, the derived one deploys it). **Block**
+  `runtime=sidecar` with deployment infra ≥ `container`: the image this skill builds carries neither the sidecar
+  jar nor the support jar, so no worker of it can start a module.
 - **no conflicts** — e.g. data access / shared beans / library modules with `isolation.mode` = worker/container
   (host beans can't be injected there); a `worker.*`/`bridge.*` value set while isolation is in-process (inert — warn).
   **`protean.bridge.auth-enabled` is the exception — it is never inert.** See the next rule.
@@ -445,10 +448,11 @@ Check, and fix or stop on each:
   selection (it is in `application.yml.template`; do not ask it, and assert it in `ConfigMatchesSelectionTest`).
   Why: the key's `desc` and `emit` in `protean-options.yaml`. **Block** a configuration that sets it to `false`
   unless `SecurityConfig` is emitted and still carries its `/__bridge/**` deny. **Block** `protean.worker.rpc-bridge`
-  `true` with MCP OAuth under `worker`/`container` isolation: `SecurityConfig`'s deny refuses every worker→host
-  call with 403, and opening that rule needs a credential the workers present to this app's filter chain — a
-  design this skill does not have. Without MCP OAuth there is no `SecurityConfig`, and the bridge's own auth
-  guards it.
+  `true` with MCP OAuth under `worker` isolation: `SecurityConfig`'s deny refuses every worker→host call with 403,
+  and opening that rule needs a credential the workers present to this app's filter chain — a design this skill
+  does not have. Without MCP OAuth there is no `SecurityConfig`, and the bridge's own auth guards it. Under
+  `container` isolation the key does nothing — protean 0.0.2's `ContainerWorkerIsolation` has no RPC bridge — so
+  **warn** that it is inert there.
 - **the image cannot resolve a local-only protean** — a coordinate on the mavenLocal path (step 2: a `-SNAPSHOT`
   one, or one the Central probe did not find) with deployment infra ≥ `container`: **block**. The Dockerfile
   resolves dependencies inside the build stage, which has no `~/.m2`, so the image build fails — and with it

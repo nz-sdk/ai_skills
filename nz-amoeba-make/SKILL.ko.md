@@ -429,15 +429,17 @@ inert 이므로 하나도 묻지 않는다. `scopes` 를 비워 답하면 `[defa
   해당 트랙에서 inert 다. Protean 은 이 값을 startup 이 아니라 **첫 worker spawn(첫 배포)** 시점에 해소하며,
   값이 없으면 그 자리에서 `IllegalStateException` 을 던진다. 그러니 여기서 검증하고, 배포 전에 `setup.sh` 가 다시
   확인하게 한다. `worker.sidecar.shared-api`(프로세스 트랙 전용)는 선택이지만, 설정했다면 그 안의 jar 가 모두
-  실제로 있어야 한다. `runtime=sidecar` + `container` 조합에서는 bootJar 단계를 **스캐폴딩하지 말 것** — 워커는
-  이 앱이 아니라 이미지를 띄운다.
+  서버를 띄우기 전에 있어야 하고 `setup.sh` 가 그것을 확인한다. 생성 시점에 없는 jar 는 차단이 아니라 **경고**다:
+  support jar 는 생성된 프로젝트에서 빌드하므로(README `[sidecar ONLY]`) 아직 있을 수 없다. `runtime=sidecar` +
+  `container` 조합에서는 bootJar 단계를 **스캐폴딩하지 말 것** — 워커는 이 앱이 아니라 이미지를 띄운다.
 - **sidecar 워커는 이 앱을 보지 않는다** — 모듈을 자기 classpath 로만 컴파일한다. 프로세스 트랙은
   `worker.sidecar.jar` 에 `worker.sidecar.shared-api` 를 더한 것이고, protean 은 그 값을 플랫폼 경로 구분자 뒤에
   그대로 붙인다(그래서 jar 여럿은 `:` 로, Windows 에서는 `;` 로 잇는다). 컨테이너 트랙은 이미지의 `/app/*` 이고
   `shared-api` 를 아예 읽지 않는다(0.0.2 실측). 그래서 `{{PKG}}.support.BaseService` 를 상속하는 모듈은 첫 배포에서
-  컴파일에 실패하고 — `409`, 원인은 응답에도 호스트 로그에도 없다 — swagger jar 없이 `@Operation` 을 단 모듈도
-  그렇다(`interface_spec_validator` 의 gate 2 규칙이 모든 엔드포인트 모듈에 그것을 요구한다). **경고**하고 README 의
-  `[sidecar ONLY]` 단락을 남긴다: 프로세스 트랙 — support 패키지 jar 와(모듈 classpath 에 있으면)
+  컴파일에 실패하고 — `worker module deploy failed: <id>`, MCP 로는 `isError` 결과이고 REST 로는 `409` 이며, 원인은
+  응답에도 호스트 로그에도 없다 — swagger jar 없이 `@Operation` 을 단 모듈도 그렇다(`interface_spec_validator` 의
+  gate 2 규칙이 모든 엔드포인트 모듈에 그것을 요구한다). **경고**하고 README 의 `[sidecar ONLY]` 부분들을 남긴다:
+  프로세스 트랙 — support 패키지 jar 와(모듈 classpath 에 있으면)
   `swagger-annotations` 를 `worker.sidecar.shared-api` 에, 컨테이너 트랙 — 같은 jar 를 `/app/` 에 복사하는
   `FROM <sidecar.image>` 파생 이미지(실측: stock 이미지는 그런 모듈을 실패시키고, 파생 이미지는 배포한다).
   `runtime=sidecar` 를 배포 인프라 ≥ `container` 와 함께 고르면 **차단**한다: 이 스킬이 만드는 이미지에는 sidecar
@@ -448,10 +450,12 @@ inert 이므로 하나도 묻지 않는다. `scopes` 를 비워 답하면 `[defa
 - **bridge 엔드포인트를 열어 두지 않는다** — `protean.bridge.auth-enabled: true` 는 **모든** 선택에서 쓴다
   (`application.yml.template` 에 들어 있다. 묻지 않고, `ConfigMatchesSelectionTest` 에서 단언한다). 이유는
   `protean-options.yaml` 의 그 키 `desc` · `emit` 에 있다. 이 키를 `false` 로 두는 구성은, `SecurityConfig` 가
-  생성되고 `/__bridge/**` deny 가 그대로 있을 때가 아니면 **차단**한다. MCP OAuth 와 `worker`/`container` 격리에서
+  생성되고 `/__bridge/**` deny 가 그대로 있을 때가 아니면 **차단**한다. MCP OAuth 와 `worker` 격리에서
   `protean.worker.rpc-bridge` 를 `true` 로 두면 **차단**한다: `SecurityConfig` 의 deny 가 워커→호스트 호출을 모두
   403 으로 거부하고, 그 규칙을 열려면 워커가 이 앱의 필터 체인에 내밀 자격 증명이 필요한데 이 스킬에는 그 설계가
-  없다. MCP OAuth 가 없으면 `SecurityConfig` 가 없고, bridge 자체 인증이 지킨다.
+  없다. MCP OAuth 가 없으면 `SecurityConfig` 가 없고, bridge 자체 인증이 지킨다. `container` 격리에서는 이 키가
+  아무 일도 하지 않으므로(protean 0.0.2 의 `ContainerWorkerIsolation` 에는 RPC bridge 가 없다) inert 라고
+  **경고**한다.
 - **이미지는 로컬에만 있는 protean 을 해소하지 못한다** — mavenLocal 경로 좌표(2 단계: `-SNAPSHOT` 이거나 Central
   확인에서 찾지 못한 것)를 배포 인프라 ≥ `container` 와 함께 고르면 **차단**한다. Dockerfile 은 빌드 단계 안에서
   의존성을 해소하는데 거기에는 `~/.m2` 가 없어 이미지 빌드가 실패하고 — 그와 함께 `docker compose up --build` 와

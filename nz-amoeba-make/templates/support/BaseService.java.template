@@ -13,8 +13,9 @@
 // [module-facing host classpath] block.
 //   - isolation.mode=in-process / worker(embed) / container(embed): the host classpath is what the module sees, so
 //     this works as written.
-//   - worker.runtime=sidecar: the worker runs an EXTERNAL artifact with a consumer-curated shared-api jar. This
-//     package must be in that jar, or the module fails to compile at its first deploy.
+//   - worker.runtime=sidecar: the worker runs an EXTERNAL artifact and never sees this app's classes. This package
+//     has to be put on that worker's classpath — a README generated for sidecar says how — or every module that
+//     extends it fails to compile at its first deploy.
 //
 // WHAT BELONGS HERE: helpers every service may call, protected template methods, shared logging or context
 // accessors. WHAT DOES NOT: mutable state. The class is shared across module ClassLoaders, so a mutable static

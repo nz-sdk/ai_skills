@@ -10,7 +10,9 @@
 //   mcp.read   READ
 //   mcp.write  DEPLOY, UPDATE, DELETE, APPROVE   (implies read)
 //   mcp.admin  CUSTOM
-//   (none)     DEBUG — always refused here
+//   (none)     DEBUG — refused here
+// GENERATOR: with protean.mcp.debug.enabled=true write "CUSTOM, DEBUG" on the mcp.admin line and delete the
+// (none) line — and this note.
 //
 // EVERY ModuleAction IS DECIDED EXPLICITLY, with no default branch — so when a future protean release adds an enum
 // constant this file FAILS TO COMPILE instead of silently permitting the new action. Do not reintroduce a
@@ -20,8 +22,13 @@
 //            bucket must sit ABOVE plain deploy rights. authorize() only receives (caller, action, moduleId) and
 //            the CUSTOM built-ins pass moduleId=null, so the policy cannot tell config.set from deploy_shared_lib
 //            — per-tool granularity needs a registerTool wrapper, not this SPI.
-//   DEBUG  — the debug.* tools attach a live JDI debugger (evaluate/redefine). Refused outright because
-//            protean.mcp.debug.enabled is off by default; open it only if you deliberately turned it on.
+//   DEBUG  — the debug.* tools attach a live JDI debugger (evaluate/redefine). While protean.mcp.debug.enabled
+//            is off, protean refuses them itself (DEBUG_DISABLED) BEFORE asking this bean — tools/list still
+//            names them — so this branch decides only once the flag is on. This app was generated with it off,
+//            and the branch refuses too: turning the flag on opens no debugger until someone decides here who may
+//            use it.
+// GENERATOR: with protean.mcp.debug.enabled=true replace "This app was generated … who may use it." with "It is
+// on in this app, so the branch is live: mcp.admin only, the scope CUSTOM needs." — and delete this note.
 //
 // SCOPE OF THIS BEAN: the MCP surface only. protean calls authorize() from exactly one place (McpDispatcher), so
 // the /platform/** admin REST controllers never reach it — that second path has to be gated in the security filter
@@ -76,8 +83,12 @@ public class ExampleAuthorizer implements ModuleActionAuthorizer {
             case CUSTOM -> canAdmin ? Decision.allow()
                     : Decision.deny("CUSTOM (config / shared-lib / scope writes, consumer tools) requires the "
                             + "mcp.admin scope");
-            case DEBUG -> Decision.deny(
-                    "DEBUG is disabled on this deployment (protean.mcp.debug.enabled=false)");
+            // GENERATOR: with protean.mcp.debug.enabled=true write this branch instead, and delete this note:
+            //     case DEBUG -> canAdmin ? Decision.allow()
+            //             : Decision.deny("DEBUG (a live JDI debugger: evaluate / redefine) requires the "
+            //                     + "mcp.admin scope");
+            case DEBUG -> Decision.deny("DEBUG is open to no scope in this policy: it was generated with "
+                    + "protean.mcp.debug.enabled off — decide here who may debug before relying on the flag");
         };
     }
 

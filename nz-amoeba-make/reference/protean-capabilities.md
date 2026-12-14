@@ -78,7 +78,10 @@ The MCP adapter is an **RCE surface** (it compiles and hot-loads submitted sourc
 `tools/call` routes through `ModuleActionAuthorizer` (`tools/list` does not — it answers with no caller at all,
 measured on 0.0.2); validated by `SchemaValidator` when `strict-schema=true`.
 
-### Built-in MCP tools (override targets) — 21
+### Built-in MCP tools (override targets) — 21 below; `tools/list` answers 41 on 0.0.2
+
+The other 20 that `tools/list` names (measured with no extension selected): `protean.list_runtimes`, the seven
+`protean.scope_*` tools (auto-provision) and the twelve `debug.*` tools.
 
 Dot-names over raw JSON-RPC (`protean.deploy_module`); the MCP client uses underscores (`protean_deploy_module`).
 
@@ -91,7 +94,9 @@ Dot-names over raw JSON-RPC (`protean.deploy_module`); the MCP client uses under
 | Shared-lib | `deploy_shared_lib`(CUSTOM) `list_shared_libs`(READ) `get_shared_lib`(READ) `remove_shared_lib`(CUSTOM) |
 | Config | `config.list`(READ) `config.get`(READ) `config.set`(CUSTOM) — bare names, no `protean.` prefix |
 
-Debug tools (only when `mcp.debug.enabled=true`): `debug.launch/set_breakpoint/await_stop/evaluate/redefine`.
+Debug tools — `debug.launch/attach/set_breakpoint/await_stop/step/continue/frames/get_variables/evaluate/redefine/
+list_sessions/terminate` — are listed whatever `mcp.debug.enabled` says; while it is false a call answers
+`DEBUG_DISABLED` before `ModuleActionAuthorizer` is asked (measured on 0.0.2).
 
 ---
 
@@ -298,6 +303,7 @@ Common non-axis toggles: `admin.enabled`(true, `/platform/*` REST), `trace.enabl
 - `implementation 'org.htcom:protean:<version>'` + `spring-boot-starter-web` + (data-access) `-jdbc` + a JDBC
   driver (`runtimeOnly`, host-bundled — modules are source-only) + (strict-schema) networknt validator.
 - JDK 21 toolchain pinned for `run` (runtime `javac`).
-- Artifacts: plain jar = the library dependency; `-worker` classifier jar = sidecar process track (GitHub
-  Packages); `protean-worker` OCI image = sidecar container track (GHCR). The sidecar `shared-api` jar is
-  consumer-curated, not a protean artifact.
+- Artifacts: plain jar = the library dependency; `-worker` classifier jar = sidecar process track (Maven
+  Central, `protean-<ver>-worker.jar`); `protean-worker` OCI image = sidecar container track (GHCR). The sidecar
+  `shared-api` value is the consumer's own jars (this app's support package, the swagger jar), not a protean
+  artifact — and the container track ignores it (SKILL.md step 8, "a sidecar worker does not see this app").

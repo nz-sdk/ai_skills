@@ -86,7 +86,10 @@ groups:
       - key: protean.admin.enabled
         type: boolean
         default: true
-        desc: Expose the management REST surface (GET /platform/modules, /platform/trace/*, PATCH /platform/config).
+        desc: >-
+          Expose the management REST surface. false removes /platform/modules (deploy, state, approve, uninstall),
+          /platform/config, /platform/traces, /platform/shared-libs and /platform/scopes — each answers 404 — and
+          leaves /platform/mcp and /platform/runtimes (measured on 0.0.2). MCP is then the only control surface.
 
   mcp:
     title: MCP adapter (deploy entry point)
@@ -123,6 +126,9 @@ groups:
         requires: [protean.mcp.enabled=true]
         advanced: true
         desc: Wire the debug.* tools (JDI launch/breakpoint/evaluate/redefine, Level 3). Modules must be compiled with -g.
+        # Measured on 0.0.2: tools/list names the twelve debug.* tools whatever this says; while it is false a call
+        # answers DEBUG_DISABLED, decided before the ModuleActionAuthorizer is asked. With the `authorizer`
+        # capability, true makes the generated policy open DEBUG to mcp.admin (the fragment's GENERATOR notes).
       - key: protean.mcp.debug.session-idle-timeout
         type: duration
         default: 30m
@@ -295,13 +301,22 @@ groups:
         type: boolean
         default: false
         advanced: true
-        desc: Human approval gate — passing installs land PENDING_APPROVAL and need POST /{id}/approve?approver= (unapproved stays unserved across restart).
+        desc: >-
+          Human approval gate — passing installs land PENDING_APPROVAL and serve nothing until approved: MCP
+          protean.approve_module {"id","approver"} or POST /platform/modules/{id}/approve?approver= (approver is
+          required — 400 without it). A pending module is missing from protean.list_modules and GET
+          /platform/modules; protean.get_module and GET /platform/modules/{id} show it (measured). Unapproved stays
+          unserved across restart.
       - key: protean.gate.signature.required
         type: boolean
         default: false
         requires: [protean.gate.signature.keys]
         advanced: true
-        desc: Ed25519 signature gate — every install must be signed by a trusted key (runs first in the chain).
+        desc: >-
+          Ed25519 signature gate — every install must be signed by a trusted key (runs first in the chain). Only the
+          REST deploy can carry a signature: top-level signerKeyId + signature, the Base64 of
+          ModuleSigning.sign(descriptor, privateKey) over ModuleSigning.canonicalBytes. protean 0.0.2's MCP deploy
+          has no such field, so every MCP deploy answers "signature missing" (measured).
       - key: protean.gate.signature.shared-lib-required
         type: boolean
         default: false
@@ -491,9 +506,9 @@ groups:
         advanced: true
         desc: >-
           Let workers call host shared beans over the RPC bridge (declare bridgedInterfaces per module). Turning it
-          on REQUIRES protean.bridge.auth-enabled=true (auth-mode hmac) and removing SecurityConfig's
-          `/__bridge/**` deny — in the same change. Off (the default), the generated SecurityConfig denies
-          /__bridge/** because protean registers the endpoint on every non-worker host regardless.
+          on REQUIRES protean.bridge.auth-enabled=true (auth-mode hmac). With MCP OAuth step 8 refuses it: the
+          generated SecurityConfig denies /__bridge/** — protean registers the endpoint on every non-worker host
+          regardless — and opening that rule needs a worker credential this skill does not design.
       - key: protean.worker.runtime
         type: enum
         allowed: [embed, sidecar]
@@ -510,8 +525,8 @@ groups:
             needs: protean.worker.sidecar.image
             why: >-
               The container track needs worker.sidecar.image (SidecarWorkerRuntime.containerLaunchSpec throws
-              when blank); the image bundles app + shared-api, so no host bootJar is exploded and
-              sidecar.jar is unused here.
+              when blank). Its workers run the image's own /app/* classpath: no host bootJar is exploded, and
+              neither sidecar.jar nor shared-api is read here.
         desc: >-
           embed = reuse this app's own classpath (worker: java.class.path as is; container: explode this app's
           bootJar and mount it); sidecar = launch an external worker artifact.
@@ -659,7 +674,7 @@ groups:
         default: ""
         requires: [protean.worker.runtime=sidecar]
         advanced: true
-        desc: Sidecar worker jar (GitHub Packages -worker classifier).
+        desc: Sidecar worker jar — the flat `worker` classifier artifact, on Maven Central as protean-<ver>-worker.jar.
       - key: protean.worker.sidecar.image
         type: string
         default: ""
@@ -671,7 +686,10 @@ groups:
         default: ""
         requires: [protean.worker.runtime=sidecar]
         advanced: true
-        desc: Consumer-curated shared-type jar for worker compilation.
+        desc: >-
+          Jars appended to the process-track worker's classpath, after the platform path separator — so several
+          are ':'-joined (';' on Windows). The worker sees nothing of this app otherwise: this app's support
+          package and the swagger jar a module needs belong here. The container track ignores it.
       # --- worker admin control-plane auth ---
       - key: protean.worker.admin-auth.enabled
         type: boolean
@@ -1250,8 +1268,10 @@ capabilities:
         note: >-
           ★ NEVER WRITE A SECRET INTO application.yml. Reference the environment instead —
           `PRIVATE-TOKEN: ${GITLAB_TOKEN:}` — and pass it through docker-compose WITHOUT a `:?` guard: a missing
-          token must not stop the container, it must show up as `callbackStatus`. Guarding it would trade a
-          reported non-event for a container that refuses to start, which contradicts fail-open.
+          token must not stop the container. Unset, the header goes out EMPTY (measured: the call still arrives,
+          and `callbackStatus` reads `sent (HTTP 200)` when the endpoint accepts it); an endpoint that refuses it
+          shows up as `callbackStatus`. Guarding it would trade that for a container that refuses to start, which
+          contradicts fail-open.
       - key: amoeba.deploy-callback.body-template
         type: string
         default: ""

@@ -1,6 +1,7 @@
 # protean-{{NAME}}-sample — the app alone. A server database, if this project has one, is ALREADY RUNNING.
 #
 #   cp .env.example .env             # fill in every value this file guards with :? below
+#   GENERATOR: when nothing below is guarded with :?, write "nothing is required here" for that comment instead.
 #   docker compose up -d --build
 #   docker compose logs -f
 #   docker compose ps                # wait for STATUS to read (healthy)
@@ -47,6 +48,17 @@
 #                             auto-provision block already carries:
 #                               BRIDGE_SECRET: ${BRIDGE_SECRET:?set BRIDGE_SECRET in .env}
 #                             No such name ⇒ delete the marker and its comment.
+#     <<callback-envs>>       replace the marker line with one UNGUARDED line per environment variable that
+#                             amoeba.deploy-callback.headers references (`PRIVATE-TOKEN: ${GITLAB_TOKEN:}` names
+#                             GITLAB_TOKEN):
+#                               GITLAB_TOKEN: ${GITLAB_TOKEN:-}
+#                             No such variable ⇒ delete the marker and its comment.
+#     [h2 file ONLY]          keep only with an h2 DataSource in `file` mode (data access, or the jdbc
+#                             module-store's own): BOTH parts — the mount under the app's `volumes:` and the name in
+#                             the top-level `volumes:`.
+#     [jdbc module-store]     with protean.module-store.backend=jdbc the two `down` comments at the top describe a
+#                             module-store volume that holds nothing: write them as docs/docker.md's "Teardown"
+#                             paragraphs do for this database.
 
 services:
   app:
@@ -68,7 +80,14 @@ services:
       #   This is what application.yml's `# ONE port concept` comment requires.
       #   To change the external port, change SERVER_PORT alone — OAUTH_ISSUER_URI names an EXTERNAL
       #   Authorization Server, so it does not move with this port.
+      # GENERATOR: write exactly ONE of the two port lines below, with its own comment, and delete this note — the
+      #   first when protean.mcp.authorization.resource is set, the loopback one otherwise. In an unsecured
+      #   sample also drop the OAUTH_ISSUER_URI sentence above.
       - "${SERVER_PORT:-{{PORT}}}:${SERVER_PORT:-{{PORT}}}"
+      # Loopback only: nothing authenticates /platform/** in this sample — anyone who reaches the port can deploy
+      # and run code — so it is published on this machine's 127.0.0.1 alone. Opening it to the network needs
+      # authentication first.
+      - "127.0.0.1:${SERVER_PORT:-{{PORT}}}:${SERVER_PORT:-{{PORT}}}"
 
     environment:
       SERVER_PORT: ${SERVER_PORT:-{{PORT}}}
@@ -149,6 +168,11 @@ services:
       # that literal as the secret.
       # <<secret-envs>>
 
+      # The deploy webhook's header values (amoeba.deploy-callback.headers). NO :? guard on purpose: the webhook
+      # fails open, and a missing token must not stop the container. Unset, the header goes out empty; an endpoint
+      # that refuses it shows up as `callbackStatus` in the deploy result.
+      # <<callback-envs>>
+
       # [db_query_tools ONLY] The query tools' dedicated read-only account. Empty = they use the app's own
       # spring.datasource account — no :?
       # guard on purpose: it is optional. GENERATOR: drop these lines with the capability.
@@ -163,6 +187,10 @@ services:
     volumes:
       # The deployed-module store (PROTEAN_MODULESTORE_DIR). Lose it and every deployed module is gone.
       - {{NAME_KEBAB}}-modules:/var/lib/protean/modules
+      # [h2 file ONLY] The H2 database file (application.yml's jdbc:h2:file:./data/…, under WORKDIR /app). Without
+      # this volume it lives in the container's own layer and is gone whenever the container is recreated —
+      # `docker compose down`, or an `up --build` that brings a new image.
+      - {{NAME_KEBAB}}-h2-data:/app/data
 
     # [OPTIONAL provision-db network] — see the GENERATOR note at the top of this file.
     # Joins the app to the docker provisioning database's own compose network, so the admin URL — and the URL
@@ -185,6 +213,7 @@ services:
 
 volumes:
   {{NAME_KEBAB}}-modules:
+  {{NAME_KEBAB}}-h2-data:    # [h2 file ONLY]
 
 # [OPTIONAL provision-db network] — the other half of the block on the app service.
 networks:

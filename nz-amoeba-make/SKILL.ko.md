@@ -12,7 +12,7 @@
 |---|---|
 | `name` | `nz-amoeba-make` |
 | 표시 이름 | Amoeba Maker |
-| `metadata.version` | `0.5.6` |
+| `metadata.version` | `0.5.10` |
 | `license` | `AGPL-3.0-only` |
 | `description` | `prototype/<name>` 아래에 실행 가능한 Protean 소비 샘플 서버를 처음부터 스캐폴딩한다. **Protean 옵션 표면 전체**(모든 `protean.*` 설정 + 모든 소비자 확장 지점 + 데이터베이스 서브플로우)를 사용자와 함께 훑고, 그에 맞는 build·config·code·infra·README 를 생성한다. Protean 을 모르는 사용자를 위해 만들어졌다 — 어떤 설정이든 기본값과 평이한 설명을 곁들여 스킬을 통해 구성할 수 있다. 새 Protean 샘플/예제 서버를 만들거나, capability 를 시험해 보거나, 다운스트림 Protean 통합을 부트스트랩할 때 사용한다. 트리거: "make a protean sample", "scaffold a protean server", "new protean example", "protean sample 만들어" |
 
@@ -131,7 +131,9 @@
      검증하지 않는다. CA 가 있으면 운영자가 `VERIFY_CA` / `VERIFY_IDENTITY`(MySQL) 또는 `verify-full` 과
      `sslrootcert`(PostgreSQL)로 올려야 한다. `url_existing_no_tls` 면 README 가 연결이 암호화되지 않는다고
      말한다(PostgreSQL: 서버가 TLS 를 내주지 않는 한).
-   - `h2`(임베디드): `mem` 또는 `file` 을 묻는다 — 서버도 docker 도 없음. `src/main/resources/schema.sql` 을 쓴다.
+   - `h2`(임베디드): `mem` 또는 `file` 을 묻는다 — 서버도 docker 도 없음. `src/main/resources/schema.sql` 을 쓰고,
+     `file` 모드면 `spring.sql.init.mode: always` 도 쓴다 — Boot 는 메모리 데이터베이스에서만 스크립트를 스스로
+     돌리므로, 파일 데이터베이스는 테이블 없이 아무 말 없이 기동한다(실측. `db-vendors.yaml` h2).
    - other: 사용자가 드라이버 Maven 좌표, driver-class-name, JDBC URL, user 를 *입력* → datasource +
      드라이버 의존성만, compose 없음.
 
@@ -423,20 +425,43 @@ inert 이므로 하나도 묻지 않는다. `scopes` 를 비워 답하면 `[defa
 - **sidecar worker runtime 은 트랙별 아티팩트가 필요하다** — `protean.worker.runtime=sidecar` 는 bootJar 를
   펼치는 embed 런타임을 외부 아티팩트로 대체하며, 필요한 키가 격리 모드에 따라 다르다:
   `worker`(프로세스 트랙) ⇒ **`worker.sidecar.jar`**(flat `-worker` uber-jar. Boot fat jar 는 동작하지 않는다 —
-  릴리스가 `worker` classifier 아티팩트로 하나를 게시하므로 사용자가 shadow 로 직접 빌드할 필요는 없다),
+  Maven Central 에 `worker` classifier 로 `protean-<ver>-worker.jar` 가 있으므로 사용자가 shadow 로 직접 빌드할
+  필요는 없다),
   `container` ⇒ **`worker.sidecar.image`**(`ghcr.io/htcom-code/protean-worker:<ver>`, 예: `:0.0.2`). 다른 쪽 키는
   해당 트랙에서 inert 다. Protean 은 이 값을 startup 이 아니라 **첫 worker spawn(첫 배포)** 시점에 해소하며,
   값이 없으면 그 자리에서 `IllegalStateException` 을 던진다. 그러니 여기서 검증하고, 배포 전에 `setup.sh` 가 다시
-  확인하게 한다. `worker.sidecar.shared-api`(프로세스 트랙 전용)는 선택이지만, 설정했다면 실제 존재하는 jar 여야
-  한다. `runtime=sidecar` + `container` 조합에서는 bootJar 단계를 **스캐폴딩하지 말 것** — 이미지가 앱 +
-  shared-api 를 함께 담고 있다.
+  확인하게 한다. `worker.sidecar.shared-api`(프로세스 트랙 전용)는 선택이지만, 설정했다면 그 안의 jar 가 모두
+  서버를 띄우기 전에 있어야 하고 `setup.sh` 가 그것을 확인한다. 생성 시점에 없는 jar 는 차단이 아니라 **경고**다:
+  support jar 는 생성된 프로젝트에서 빌드하므로(README `[sidecar ONLY]`) 아직 있을 수 없다. `runtime=sidecar` +
+  `container` 조합에서는 bootJar 단계를 **스캐폴딩하지 말 것** — 워커는 이 앱이 아니라 이미지를 띄운다.
+- **sidecar 워커는 이 앱을 보지 않는다** — 모듈을 자기 classpath 로만 컴파일한다. 프로세스 트랙은
+  `worker.sidecar.jar` 에 `worker.sidecar.shared-api` 를 더한 것이고, protean 은 그 값을 플랫폼 경로 구분자 뒤에
+  그대로 붙인다(그래서 jar 여럿은 `:` 로, Windows 에서는 `;` 로 잇는다). 컨테이너 트랙은 이미지의 `/app/*` 이고
+  `shared-api` 를 아예 읽지 않는다(0.0.2 실측). 그래서 `{{PKG}}.support.BaseService` 를 상속하는 모듈은 첫 배포에서
+  컴파일에 실패하고 — `worker module deploy failed: <id>`, MCP 로는 `isError` 결과이고 REST 로는 `409` 이며, 원인은
+  응답에도 호스트 로그에도 없다 — swagger jar 없이 `@Operation` 을 단 모듈도 그렇다(`interface_spec_validator` 의
+  gate 2 규칙이 모든 엔드포인트 모듈에 그것을 요구한다). **경고**하고 README 의 `[sidecar ONLY]` 부분들을 남긴다:
+  프로세스 트랙 — support 패키지 jar 와(모듈 classpath 에 있으면)
+  `swagger-annotations` 를 `worker.sidecar.shared-api` 에, 컨테이너 트랙 — 같은 jar 를 `/app/` 에 복사하는
+  `FROM <sidecar.image>` 파생 이미지(실측: stock 이미지는 그런 모듈을 실패시키고, 파생 이미지는 배포한다).
+  `runtime=sidecar` 를 배포 인프라 ≥ `container` 와 함께 고르면 **차단**한다: 이 스킬이 만드는 이미지에는 sidecar
+  jar 도 support jar 도 없어서, 그 워커는 모듈을 띄울 수 없다.
 - **충돌 없음** — 예: 데이터 접근 / 공유 빈 / 라이브러리 모듈을 `isolation.mode` = worker/container 와 함께
   (그 모드에서는 호스트 빈을 주입할 수 없다). 격리가 in-process 인데 `worker.*`/`bridge.*` 값이 설정된 경우
   (inert — 경고). **`protean.bridge.auth-enabled` 는 예외다 — inert 인 적이 없다.** 다음 규칙을 본다.
 - **bridge 엔드포인트를 열어 두지 않는다** — `protean.bridge.auth-enabled: true` 는 **모든** 선택에서 쓴다
   (`application.yml.template` 에 들어 있다. 묻지 않고, `ConfigMatchesSelectionTest` 에서 단언한다). 이유는
   `protean-options.yaml` 의 그 키 `desc` · `emit` 에 있다. 이 키를 `false` 로 두는 구성은, `SecurityConfig` 가
-  생성되고 `/__bridge/**` deny 가 그대로 있을 때가 아니면 **차단**한다.
+  생성되고 `/__bridge/**` deny 가 그대로 있을 때가 아니면 **차단**한다. MCP OAuth 와 `worker` 격리에서
+  `protean.worker.rpc-bridge` 를 `true` 로 두면 **차단**한다: `SecurityConfig` 의 deny 가 워커→호스트 호출을 모두
+  403 으로 거부하고, 그 규칙을 열려면 워커가 이 앱의 필터 체인에 내밀 자격 증명이 필요한데 이 스킬에는 그 설계가
+  없다. MCP OAuth 가 없으면 `SecurityConfig` 가 없고, bridge 자체 인증이 지킨다. `container` 격리에서는 이 키가
+  아무 일도 하지 않으므로(protean 0.0.2 의 `ContainerWorkerIsolation` 에는 RPC bridge 가 없다) inert 라고
+  **경고**한다.
+- **이미지는 로컬에만 있는 protean 을 해소하지 못한다** — mavenLocal 경로 좌표(2 단계: `-SNAPSHOT` 이거나 Central
+  확인에서 찾지 못한 것)를 배포 인프라 ≥ `container` 와 함께 고르면 **차단**한다. Dockerfile 은 빌드 단계 안에서
+  의존성을 해소하는데 거기에는 `~/.m2` 가 없어 이미지 빌드가 실패하고 — 그와 함께 `docker compose up --build` 와
+  CI 의 image job 도 실패한다. 인프라 `none` 이나 Maven Central 이 제공하는 좌표를 제시한다.
 - **container 격리는 생성된 이미지 안에서 돌지 않는다** — `isolation.mode=container` 이면서 배포 인프라 ≥
   `container`: **경고**한다. protean 은 워커마다 `docker` CLI 로 컨테이너를 띄우는데, 이미지에는 CLI 도 데몬
   소켓도 없다(소켓을 마운트하면 앱이 호스트 root 와 같아진다). 이미지는 그대로 빌드되고 앱도 기동하지만 모듈
@@ -478,8 +503,10 @@ inert 이므로 하나도 묻지 않는다. `scopes` 를 비워 답하면 `[defa
     grant 테이블을 내준다.
   - **JDBC 드라이버** — 벤더의 `driver_dep` 를 `build_deps` 에 더한다. protean 은 두 드라이버를 `optional` 로
     선언하므로 따라오지 않고, 없으면 admin 연결에 드라이버가 없다. embed 런타임의 워커도 같은 classpath 에서
-    가져간다. `worker.runtime=sidecar` 면 드라이버가 sidecar 아티팩트 안에 이미 있어야 하는데 이 스킬은 그것을
-    확인할 수 없다 — **경고**한다.
+    가져간다. custom dialect 는 좌표가 없다: 대신 `build.gradle.template` 의 주석 처리한 REQUIRED 줄을 쓰고(그
+    GENERATOR), 사용자가 채우기 전에는 첫 배포가 실패한다고 **경고**한다 — 드라이버를 말하지 않는
+    `admin DB credentials failed validation` 으로(실측, 로그에도 원인이 없다). `worker.runtime=sidecar` 면 드라이버가
+    sidecar 아티팩트 안에 이미 있어야 하는데 이 스킬은 그것을 확인할 수 없다 — **경고**한다.
   - **container 격리 + docker DB** — `protean.worker.container.network={{NAME_KEBAB}}-db_default` 와
     `protean.worker.container.db-host=` DB 컨테이너 이름(`protean-{{NAME}}-mysql` / `protean-{{NAME}}-postgres`)을
     **강제**하고 그렇게 말한다. DB compose 파일은 포트를 `127.0.0.1` 에만 열고, Linux 에서 워커 컨테이너는 기본값
@@ -700,8 +727,8 @@ infra 가 선택을 따르게 하는 셋:
   - `BaseService`(abstract, 빈)와 `BaseMapper`(interface, 빈) — 배포된 모듈의 service 와 Mapper 가 상속하는
     상위 타입. 이들은 **호스트 앱**에 있어야 한다: 모듈은 소스로 배포되고 `RuntimeCompiler` 가
     `java.class.path` 를 상속하므로, 모듈이 이름을 부른 상위 타입은 거기서 해소돼야 한다. 모듈 소스에서 이들을
-    상속하라고 사용자에게 알리고 — `worker.runtime=sidecar` 아래에서는 이 패키지가 curated shared-api jar 에
-    들어 있어야 한다고 경고한다.
+    상속하라고 사용자에게 알리고 — `worker.runtime=sidecar` 아래에서는 8 단계 「sidecar 워커는 이 앱을 보지
+    않는다」가 말하는 것을 전한다.
   - `CommonFilter`(`OncePerRequestFilter`, `@Order(HIGHEST_PRECEDENCE + 20)`) — protean 의
     `CorrelationIdFilter`/`RequestTraceFilter` 뒤, Spring Security **앞**에 자리한다. 그래서 security 가 거절하는
     요청까지 포함해 모든 요청을 보지만 Principal 은 없다.
@@ -729,6 +756,10 @@ infra 가 선택을 따르게 하는 셋:
   - 사용자가 다른 `authorizer` 정책을 요청했다(일부 동작을 `Decision.allow()` — 8 단계는 이를 제시하지 않는다)
     → authorizer 테스트 `callers()` 의 그 행을 바꾸고(DEBUG · 미인증 행은 그것까지 열지 않았다면 그대로 둔다),
     정책이 그 동작을 거부한다고 말하는 README 문장을 모두 고쳐 쓴다.
+  - `authorizer` 에 `protean.mcp.debug.enabled=true` → fragment 와 그 테스트의 `DEBUG` GENERATOR 메모를 따른다:
+    DEBUG 가 `mcp.admin` 에 열린다. 플래그가 꺼져 있으면 protean 이 authorizer 에 묻기 전에 `debug.*` 를 스스로
+    거부하므로(실측), 거부하는 분기는 플래그가 켜졌을 때만 닿는다 — 디버그 도구가 모두 거부되고, 메시지는 꺼지지
+    않은 플래그를 말한다.
   - `custom_mcp_tool` 을 읽기 전용으로 만들었다(그 `GENERATOR:` 메모) → 테스트는 `READ` 와 read-only hint 를
     기대한다. `call()` 을 달리 만들었다면 echo 테스트를 고쳐 쓰고 계약 테스트는 남긴다.
   - `builtin_tool_override` 가 다른 도구를 감싼다 → 테스트의 `TARGET` 을 같은 문자열로.
@@ -808,9 +839,21 @@ infra 가 선택을 따르게 하는 셋:
     provisioning database is up」 단계와 `docs/ci-cd.md` 의 「Before the first deploy」 절에도 붙어 있다).
     `<<secret-envs>>` — `{{SECRET_ENVS}}` 의 이름 중 `WORKER_DB_ADMIN_PASSWORD` 를 뺀 것마다 한 줄씩. 호스트
     경로가 `setup.sh` 에서 검사하는 secret 을 컨테이너 경로에서도 필수로 만든다. compose 파일에서는
-    `NAME: ${NAME:?set NAME in .env}`, `.env.example` 에서는 빈 `NAME=`, `deploy.yml` 에서는
-    `echo "NAME=${{ secrets.NAME }}" >> .env` 와 `required="$required NAME"` 한 쌍이다. `ci.yml` 에는 필요 없다:
-    그 스모크는 모듈을 배포하지 않고, protean 은 이 값들을 그때에만 읽는다.
+    `NAME: ${NAME:?set NAME in .env}`, `.env.example` 에서는 빈 `NAME=`, `deploy.yml` 에서는 job `env:` 줄
+    `NAME: ${{ secrets.NAME }}` 과 `required_secrets="$required_secrets NAME"` 이다 — `.env` 에 줄로 쓰지 않는다.
+    그러면 값이 셸과 compose 의 `.env` 파서를 지나며 `$` · backtick · 따옴표 · 앞뒤 공백이 바뀐다(실측).
+    `docs/docker.md` 와 `docs/secrets.md` 에 행을 더한다. `ci.yml` 에는 필요 없다: 그 스모크는 모듈을 배포하지
+    않고, protean 은 이 값들을 그때에만 읽는다.
+    `<<callback-envs>>` — `amoeba.deploy-callback.headers` 가 참조하는 환경변수마다 한 줄씩
+    (`PRIVATE-TOKEN: ${GITLAB_TOKEN:}` 이면 `GITLAB_TOKEN`), 어디에도 `:?` 를 붙이지 않는다: webhook 은 fail-open
+    이고 토큰이 없다고 컨테이너가 멈춰서는 안 된다. 값이 없으면 헤더가 빈 값으로 나가고(실측: 요청이 도착하며
+    엔드포인트가 받으면 `callbackStatus` 는 `sent (HTTP 200)`), 엔드포인트가 그것을 거절하면 `callbackStatus` 로
+    드러난다. compose 는 `NAME: ${NAME:-}`, `.env.example` 은 빈 `NAME=`, `deploy.yml` 은 job `env:` 줄만(필수
+    아님), `docs/docker.md` 에 행, `full` 이면 `docs/secrets.md` 의 Actions 표에도 행.
+    `[h2 file ONLY]` — h2 DataSource 가 `file` 모드면(데이터 접근이든 jdbc module-store 의 것이든) `/app/data` 아래
+    파일에 named volume 을 준다: compose 의 마운트와 volume, Dockerfile `mkdir` 의 `/app/data`(named volume 은
+    마운트 지점의 소유권을 이미지에서 물려받는다), `docs/docker.md` 「Volumes」의 행. 없으면 DB 가 컨테이너 자체
+    레이어에 있어 `down` · `up --build` 로 다시 만들 때마다 사라진다 — jdbc 에 저장한 모듈도 함께.
     `[existing server]` — `{{HAS_DB_EXTERNAL}}` 가 true 이고 DataSource 가 mysql / postgresql 이면(직접 입력한
     `other` 벤더에는 바꿀 `DB_PORT` 줄이 없다) `DB_PORT` 도 `DB_HOST` 처럼 fallback 이 없다:
     `.env.example` 에서 비우고, compose 에서 `:?`, `docs/docker.md` 에서 `none` / 필수, `docs/secrets.md` 에 행을
@@ -937,26 +980,29 @@ infra 가 선택을 따르게 하는 셋:
 - **wrapper** — 새 디렉토리에서 `gradle wrapper --gradle-version 8.14.5` 로 준비한다(또는 기존 것을 복사).
 - **`settings.gradle`**(항상) — `templates/settings.gradle.template` 에서. 아무것도 이 파일을 참조하지 않아
   빠뜨리기 쉬운데, 잃는 것은 `rootProject.name` 만이 아니다: **foojay toolchain resolver** 가 여기 들어 있고
-  그것이 JDK 21 없는 머신에 JDK 21 을 프로비저닝한다. 빠지면 `setup.sh` 의 JDK 21 사전점검이, 하필 그
-  resolver 가 존재하는 이유인 fresh-clone 상황에서 실패한다.
+  그것이 JDK 21 없는 머신에 JDK 21 을 프로비저닝한다. `setup.sh` 는 그것을 믿고 더 낮은 JDK 를 경고로만
+  통과시킨다(실측: JDK 17 머신에서 build · run · 모듈 배포가 된다). 빠지면 그 머신은 첫 `./gradlew` 호출에서
+  실패한다.
 - **`README.md`**(템플릿에서 — 선택된 capability 를 나열), **`.gitignore`**, **`Application.java`**.
 - **`application-worker.yml`**(MCP OAuth + `worker`/`container` 격리에 `worker.runtime=embed`)
   — `templates/application-worker.yml.template` 에서 `src/main/resources/` 로. 8 단계 「워커는 `SecurityConfig` 를
   물려받지 않는다」. README 의 Layout 줄과 Security 문단(`[OPTIONAL worker security-off]`)이 함께 간다.
   README 템플릿은 가장 많이 고른 구성을 기준으로 쓰여 있고, 무엇을 빼거나 고쳐 쓸지는 주석이 표시한다
   (`[OPTIONAL docker DB]`, RCE 경고 다섯 판, `[MCP ONLY]`, `[REST deploy]`, `[signature ONLY]`, `[approval ONLY]`,
-  `[admin off ONLY]`, `[review ONLY]`, `[auto-provision ONLY]`, `[data_access ONLY]`, tests gate 문장, `Layout`,
-  capability 별 블록). 전부 적용한다 — 이 프로젝트에 없는 데이터베이스 · 게이트 · 파일을 다루는 절이 생성된
-  README 가 가장 흔하게 틀리는 지점이다. 「Deploy a module」 절은 이 구성에서 실제로 되는 배포를 보여야 한다:
-  8 단계 「모듈을 배포할 길이 있다」가 그 길을 정하고, README 표식이 그것을 따른다. 그 절은 번호가 아니라 제목으로
-  가리킨다 — docker DB 가 없으면 절 번호를 다시 매긴다.
+  `[admin off ONLY]`, `[review ONLY]`, `[sidecar ONLY]`, `[auto-provision ONLY]`, `[data_access ONLY]`, tests gate
+  문장, `Layout`, capability 별 블록). 전부 적용한다 — 이 프로젝트에 없는 데이터베이스 · 게이트 · 파일을 다루는
+  절이 생성된 README 가 가장 흔하게 틀리는 지점이다. 「Deploy a module」 절은 이 구성에서 실제로 되는 배포를
+  보여야 한다: 8 단계 「모듈을 배포할 길이 있다」가 그 길을 정하고, README 표식이 그것을 따른다. 그 절은 번호가
+  아니라 제목으로 가리킨다 — docker DB 가 없으면 절 번호를 다시 매긴다.
 - **`docs/api-compatibility.md`**(`interface_spec_validator` 를 골랐을 때) — repo 공용
   [reference/api-compatibility.md](../reference/api-compatibility.md) 를 프로젝트에 그 이름으로 복사한다(정책
   문서가 스스로 그렇게 요구한다). README 의 "Changing a deployed module" 절이 그 파일을 가리키게 한다. 사용자가
   값을 주지 않으면 「정할 것」 빈칸은 팀 몫으로 남긴다. 이 경로는 skills 저장소 전체를 설치했을 때(README 의
   방법) 풀린다. 이 스킬 폴더만 복사해 파일이 없으면, 기억으로 써내지 말고 그렇다고 알린 뒤 복사를 건너뛴다.
 - **`setup.sh`**(항상 — **마지막** 산출물) — `templates/setup.sh.template` 에서 만들고 `chmod +x`. 이 구성
-  그대로를 위한 Linux/Ubuntu 설치·실행 스크립트다: preflight(javac 로 JDK 21 확인, gradlew, SNAPSHOT 이면
+  그대로를 위한 Linux/Ubuntu 설치·실행 스크립트다: preflight(JDK — 없거나 JRE 면 멈추고, 21 보다 낮으면
+  toolchain 이 21 을 받으므로 경고, JRE 21 은 `run` 의 launcher 가 그것을 골라 모듈이 `no system JavaCompiler` 로
+  실패하므로 거부(실측) — gradlew, SNAPSHOT 이면
   mavenLocal 의 protean jar, docker DB 면 Docker 데몬 + compose, `worker.runtime=sidecar` 면 sidecar 아티팩트,
   포트 사용 가능 여부) → `docker compose -f {{DB_COMPOSE_FILE}} up -d --wait`(docker DB 인 경우) →
   `./gradlew run`. `{{DB_COMPOSE_FILE}}` 과 `{{DB_PORT_DEFAULT}}`(위)를 채운다.
@@ -1075,13 +1121,14 @@ Docker 도 필요 없다. 그래서 실패는 기계 탓이 아니라 생성물 
   그 머리말, admin 비밀번호는 저장소 밖 사본에만 넣는다) — 그리고 벤더의 `warning`(MySQL 공유 인스턴스:
   `limits` 전부)을 출력한다. 이어서 `export WORKER_DB_ADMIN_URL=<7 단계에서 입력한 host 와 port 를 넣은 admin
   URL>`(custom dialect 는 아니다, 입력한 URL 이 fallback 이다)과 `export WORKER_DB_ADMIN_PASSWORD=<…>`.
-  인프라 ≥ `container` 면 이것이 `.env` 의 값이다.
+  인프라 ≥ `container` 면 이것이 `.env` 의 값이다. custom dialect 는 파일이 없다. 대신 `build.gradle` 의 주석
+  처리한 `runtimeOnly '<your JDBC driver>'` 를 첫 배포 전에 채워야 한다고 말한다.
 - 바꾼 뒤에는 `./gradlew test` 를 다시 — 10 단계가 방금 돌린 스위트다(그 결과를 한 줄로 함께).
 - 첫 커밋 전에 `git update-index --chmod=+x gradlew setup.sh` — 모든 수준. `.gitattributes` 가 고칠 수 없는
   mode bit 다(9 단계).
 - **(6 단계 ≥ `container`) 컨테이너 경로**를 별도의 짧은 블록으로 출력한다:
   ```
-  cp .env.example .env          # 필수값을 채운다 — OAUTH_ISSUER_URI 는 기본값이 없다
+  cp .env.example .env          # <이 구성이 요구하는 값, 없으면: nothing is required here>
   docker compose up -d --build
   docker compose ps             # STATUS 가 (healthy) 가 될 때까지
   ```
@@ -1089,9 +1136,11 @@ Docker 도 필요 없다. 그래서 실패는 기계 탓이 아니라 생성물 
   `docker compose -f docker-compose.yml -f docker-compose.local-db.yml up -d --build`.
   docker 프로비저닝 DB 가 있으면 먼저 `docker compose -f docker-compose.db.yml up -d --wait` 를 한다(앱이 그
   네트워크에 붙는다).
-  `down` 은 모듈 스토어 볼륨을 남기고 `down -v` 는 배포된 모듈을 전부 폐기한다는 것을 말해 준다 — jdbc
-  module-store 는 예외다. 모듈이 데이터베이스에 있으므로 데이터베이스 compose 파일의 `down -v` 가 그것을 잃게
-  한다.
+  `cp` 주석에는 이 구성에서 `.env` 가 담아야 할 것(MCP OAuth: 기본값이 없는 `OAUTH_ISSUER_URI`, 서버 DB 비밀번호,
+  secret env)을 쓰고, 하나도 없으면 필요한 값이 없다고 쓴다. `down` 은 모듈 스토어 볼륨을 남기고 `down -v` 는
+  배포된 모듈을 전부 폐기한다는 것을 말해 준다 — jdbc module-store 는 예외다. 모듈이 데이터베이스에 있으므로
+  데이터베이스 compose 파일의 `down -v` 가, H2 file 이면 앱 자신의 `down -v`(h2-data 볼륨)가, H2 mem 이면 매
+  재시작이 그것을 잃게 하고, 기존 서버는 그대로 둔다.
 - **(6 단계 = `full`) CI 가 돌기 전에 사람이 해야 하는 일** — 검증이 아니라 설정이므로, 그대로 붙여넣는 명령이
   아니라 체크리스트로 출력한다: 러너 등록
   (`cd .github/runner && cp .env.example .env && docker compose up -d`); `docs/secrets.md` 의 Actions

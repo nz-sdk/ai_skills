@@ -196,14 +196,13 @@ class ResourceServerOnlyTest {
     void proteanWorkerBridgeIsClosed() throws Exception {
         // protean registers BridgeController (POST /__bridge/invoke) on every non-worker host; it reflectively
         // invokes any method of any host bean named in the body, and its own auth filter is opt-in (off by
-        // default). Without SecurityConfig's deny, this exact request returns 200 {"result":"21",...} — an
-        // anonymous Environment read.
+        // protean's default). With neither SecurityConfig's deny nor that filter, this exact request returns 200
+        // {"result":"21",...} — an anonymous Environment read. This app turns the filter on
+        // (protean.bridge.auth-enabled: true), which would answer 401; a 403 is the deny's own answer, so it proves
+        // the deny is still there.
         //
         // The bean must still EXIST, so that the 403 below proves the security rule refuses it — not merely that
         // a protean upgrade stopped registering the controller (that would let this test pass and then rot).
-        //
-        // [rpc-bridge] With protean.worker.rpc-bridge=true the deny is replaced by protean.bridge.auth-enabled=true:
-        // then expect 401 from BridgeAuthFilter instead of 403, and keep the no-leak assertion.
         assertTrue(this.context.getBeanNamesForType(Class.forName("org.htcom.protean.bridge.BridgeController"))
                         .length > 0,
                 "protean no longer registers BridgeController — revisit SecurityConfig's /__bridge/** rule");

@@ -80,6 +80,24 @@ error at startup: Spring passes the literal `${…}` on as the secret, which fai
 `./setup.sh` names any missing variable before it starts the server.
 <!-- [/OPTIONAL secret envs] -->
 
+<!-- [OPTIONAL secured MCP] GENERATOR: keep the part below only when protean.mcp.authorization.resource is set;
+     otherwise delete it, with this comment. Leave `<the issuer URL>` as it is — the issuer is in no file. -->
+Export the issuer first. `application.yml` has no default for it on purpose (see [§Security](#security)), so
+`./gradlew run` without it stops at startup: `Could not resolve placeholder 'OAUTH_ISSUER_URI'`. `./setup.sh` checks
+it before it starts the server.
+
+```bash
+export OAUTH_ISSUER_URI=<the issuer URL>     # the exact `iss` its tokens carry
+```
+<!-- [/OPTIONAL secured MCP] -->
+
+<!-- [sidecar ONLY] GENERATOR: keep the paragraph below only with protean.worker.runtime=sidecar under `worker`
+     isolation when protean.worker.sidecar.shared-api is set; otherwise delete it, with this comment. -->
+Build the support jar before the first run — the commands are under
+[Module authoring rules](#module-authoring-rules). `./setup.sh` stops while a jar `protean.worker.sidecar.shared-api`
+names is missing, and `./gradlew clean` deletes `build/support.jar` with the rest of `build/`.
+<!-- [/sidecar ONLY] -->
+
 <!-- [existing provisioning server] GENERATOR: keep the part below only for auto-provision on an EXISTING mysql /
      postgresql server (not a custom dialect). Write the vendor's admin URL in the export line with `<host>` and
      `<port>` left as they are — MySQL `jdbc:mysql://<host>:<port>/?sslMode=REQUIRED`, PostgreSQL
@@ -358,22 +376,31 @@ read like a client wiring problem. The deploy answer itself says `"boundGenerati
 bound.
 
 <!-- [auto-provision ONLY] Drop this section when protean.worker.db.auto-provision is not on.
-     GENERATOR: fill `<seed scopes>` with protean.worker.db.scopes, and write the vendor's words — MySQL: one
-     DATABASE + account per scope; PostgreSQL: one SCHEMA + role per scope, inside the admin URL's database
-     (docker: `{{DB}}`; an existing server: the database typed in step 7 — not a store DataSource's `{{DB}}`).
-     For PostgreSQL also write "a scope's schema" where the text says "a scope's database", and replace the "Keep
-     this database server for protean alone" bullet with the gist of `provision_admin.postgresql.warning`: a role
-     that exists for provisioning only, never an application or owner role; on PostgreSQL 15 or older a dedicated
-     cluster. Keep the vendor's TLS bullet and delete the other: the first for MySQL, the second for PostgreSQL —
-     there drop its last sentence on an existing server, and its `pg_hba.conf` sentence for the docker database.
-     In "Names a scope must never take" list `provision_admin.forbidden_scope_names`
-     (`all` + the vendor's) with the values filled in; for an EXISTING server add "and every database, schema,
-     account and role already on that server" and drop the `{{DB}}` item (it names the compose database).
+     GENERATOR: fill `<seed scopes>` with protean.worker.db.scopes. The sentence "Each scope is …" is MySQL's;
+     for PostgreSQL write "Each scope is a schema and a role of the same name inside the database `<db>`." with
+     the admin URL's database (docker: `{{DB}}`; an existing server: the database typed in step 7 — not a store
+     DataSource's `{{DB}}`), and for a custom dialect delete it.
+     For PostgreSQL write "schema" for "database" and "role" for "account" wherever the text means a scope's own —
+     in "Creating a scope only registers it", "Names a scope must never take", "Packing" and "DDL is executed by
+     a human" (the admin URL's database stays a database).
+     Of the two "server" bullets keep the first for the docker database, a dedicated MySQL server and a custom
+     dialect, the second for MySQL on a shared instance (step 7); for PostgreSQL replace the first with the gist
+     of `provision_admin.postgresql.warning` — a role that exists for provisioning only, never an application or
+     owner role; on PostgreSQL 15 or older a dedicated cluster — and delete the second.
+     Keep the vendor's TLS bullet and delete the others: the first for MySQL (on an existing server write "The
+     provisioning server therefore has to accept TLS:" for "The stock … works as is;"), the second for
+     PostgreSQL (there drop its last sentence on an existing server, and its `pg_hba.conf` sentence for the
+     docker database), the third for a custom dialect. Of the two driver bullets keep the first for mysql /
+     postgresql, the second for a custom dialect.
+     In "Names a scope must never take" list `provision_admin.forbidden_scope_names` (`all` + the vendor's; a
+     custom dialect: `all` alone) with the values filled in; for an EXISTING server add "and every database,
+     schema, account and role already on that server" and drop the `{{DB}}` item (it names the compose database).
      Replace "docker" wording when the server is an existing one. -->
 ### Deploying under auto-provision — every module names a scope
 
 `protean.worker.db.auto-provision: true` turns a deploy into "select a **scope**". A scope is a DB tenant: the unit
 of database provisioning **and** of worker packing. (These are DB tenants — unrelated to OAuth scopes.)
+Each scope is a database and an account of the same name on this server.
 
 - **Every module deploy MUST pass a `scope`** — the `scope` deploy argument, or `scope:` in `module.yaml` — naming a
   seeded/ACTIVE scope. A module with no scope, with an unknown or closed scope, or a scoped module routed to
@@ -413,6 +440,11 @@ of database provisioning **and** of worker packing. (These are DB tenants — un
   generated; scopes created later through the scope admin API are **not** checked.
 - **Keep this database server for protean alone.** The admin account can create and drop on any database name
   a scope could take. Do not point `admin-url` at a server that holds business data or an authorization server.
+- **This server is shared, so the admin is held back by a deny-list.** `db/provision-admin.sql` took every schema
+  that existed when it ran away from the admin, and protected the accounts it named. A schema created later is
+  fully open to the admin until it is revoked the same way, and an account without `SYSTEM_USER` can have its
+  password reset by it — the file's header lists every limit. A server used for provisioning only has none of
+  these gaps.
 - **TLS.** protean builds each scope's JDBC URL from the admin URL's host and port **without parameters**, so the
   workers connect with Connector/J defaults. The stock `mysql:8.4` image generates its own certificate, so the
   docker database works as is; a MySQL server without TLS cannot serve auto-provision.
@@ -422,12 +454,20 @@ of database provisioning **and** of worker packing. (These are DB tenants — un
   when it does not. To make TLS mandatory for them as well, have the server refuse plaintext: a first line
   `hostnossl all all all reject` in `pg_hba.conf`. The docker database runs without TLS and is published on this
   machine's loopback only.
+- **TLS.** Each scope's JDBC URL is whatever your dialect's `scopedUrl` builds from the admin URL, and the workers
+  connect with exactly that — so whether they use TLS is decided there, not by the admin URL alone. As generated,
+  it puts the scope in the URL's path and keeps the admin URL's parameters (`sslMode` included) after it.
 - **Packing** — same-scope modules share one provisioned database and pack into a shared worker, up to
   `protean.worker.modules-per-worker` (default 128). Set it to `1` for strict one-module-per-worker isolation.
 - **The JDBC driver** is declared in `build.gradle` on purpose: protean marks its drivers `optional`, so without
   that line the admin connection has no driver.
-- **DDL is executed by a human.** No tool runs DDL — a scope's database is created empty. Ship a module's schema
-  as a `<mod>-ddl.sql` artifact and apply it to the scope's database yourself.
+- **The JDBC driver is yours to add.** `build.gradle` carries the line commented out, as
+  `runtimeOnly '<your JDBC driver>'`, because a custom dialect names no coordinate. Fill it in before the first
+  deploy: protean marks its drivers `optional`, so without it the admin connection has no driver. The deploy
+  then answers `admin DB credentials failed validation (url=…, user=…)` — it does not name the driver, and the
+  log has no cause.
+- **DDL is executed by a human.** No tool runs DDL — a scope's database is created empty. Ship a module's DDL as a
+  `<mod>-ddl.sql` artifact and apply it to the scope's database yourself.
 <!-- [/auto-provision ONLY] -->
 
 ### Streaming and WebSocket
@@ -581,6 +621,34 @@ public interface OrdersMapper extends {{PKG}}.support.BaseMapper { ... }
 Both are empty. They exist so a cross-cutting concern can be added in one file later and reach every module,
 instead of requiring an edit to each module that was already deployed. The Controller extends nothing — its seam
 is `CommonInterceptor`, which already sees module routes.
+
+<!-- [sidecar ONLY] GENERATOR: keep this part only with protean.worker.runtime=sidecar. Keep the bullet of the
+     selected isolation mode and delete the other. Keep the swagger-annotations jar only when the module classpath
+     carries it (always with interface_spec_validator). Otherwise name the support jar alone: drop "— or carries
+     `@Operation` —", ", and the swagger-annotations jar,", the `find` line and `swagger-annotations-<version>.jar`
+     on the COPY line, and write "it" for "both" / "them" / "the jars". -->
+**A sidecar worker does not see this app's classes.** It compiles a module against its own classpath, so a module
+that extends `BaseService` — or carries `@Operation` — fails to compile at its first deploy with `worker module
+deploy failed: <module id>` (an error result over MCP, a `409` over REST) and the cause in neither the answer nor
+this app's log. Put a jar of the support package, and the swagger-annotations jar, where the worker looks:
+
+```bash
+./gradlew classes
+jar cf build/support.jar -C build/classes/java/main {{PKG_PATH}}/support
+find ~/.gradle/caches -name 'swagger-annotations-*.jar'      # the jar the module classpath resolved
+```
+
+- `worker` isolation: list both in `protean.worker.sidecar.shared-api`. protean appends the value to the worker's
+  classpath, so join them with `:` (`;` on Windows, where Java needs `C:/…` paths — not the `/c/…` ones Git Bash's
+  `find` prints).
+- `container` isolation: the worker image reads only its own `/app/*` — `shared-api` is ignored there. Build an
+  image from it with the jars added, and point `protean.worker.sidecar.image` at it:
+
+  ```dockerfile
+  FROM <the image protean.worker.sidecar.image names now>
+  COPY support.jar swagger-annotations-<version>.jar /app/
+  ```
+<!-- [/sidecar ONLY] -->
 
 <!-- [data_access ONLY] GENERATOR: drop everything from here to [/data_access ONLY] when the project has no data
      access — there is no host DataSource and no transaction to speak of. Inside it, drop the part marked

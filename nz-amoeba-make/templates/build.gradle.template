@@ -40,6 +40,12 @@ dependencies {
     // GENERATOR: a DataSource that only backs the jdbc module-store, or a provisioning database
     // (protean.worker.db.auto-provision), takes the driver line ALONE, with a one-line comment saying which
     // of the two it serves — protean brings the jdbc starter itself.
+    // GENERATOR: a provisioning database with a CUSTOM dialect (step 7) has no coordinate to write. Instead of a
+    // driver line, write the three lines after `>` below as they are — comments — for the user to fill in (the
+    // README's "The JDBC driver is yours to add" points at them):
+    //   > // REQUIRED (auto-provision, custom dialect): your database's JDBC driver. protean marks its drivers
+    //   > // optional, so the admin connection has none until this line is filled in and uncommented.
+    //   > // runtimeOnly '<your JDBC driver>'
     // implementation 'org.springframework.boot:spring-boot-starter-jdbc'
     // runtimeOnly '<vendor driver coordinate>'
 
@@ -100,7 +106,9 @@ application {
     mainClass = '{{PKG}}.Application'
 }
 
-// Pin the JDK 21 launcher for `run` (runtime javac).
+// Pin the Java 21 launcher for `run` (runtime javac). It takes whatever Java 21 installation Gradle finds — a JRE
+// 21 too, and then every module fails to compile with `no system JavaCompiler`. Install a JDK; setup.sh refuses a
+// JRE for this reason. With no Java 21 at all, the toolchain resolver in settings.gradle downloads a JDK.
 // NOTE: run the server with `./gradlew run` (exploded classpath). Do NOT `java -jar` the bootJar — the runtime
 // module compiler reads java.class.path and cannot see a fat jar's nested BOOT-INF/lib.
 tasks.named('run') {

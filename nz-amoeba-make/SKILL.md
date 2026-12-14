@@ -6,7 +6,7 @@ compatibility:
   agents:
     - claude
 metadata:
-  version: 0.5.6
+  version: 0.5.10
 ---
 
 # Amoeba Maker
@@ -127,7 +127,9 @@ Drive from `reference/db-vendors.yaml`:
      `sslmode=require` encrypts but does not verify the server's certificate, so with a CA available the operator
      should move to `VERIFY_CA` / `VERIFY_IDENTITY` (MySQL) or `verify-full` plus `sslrootcert` (PostgreSQL). With
      `url_existing_no_tls` the README says the connection is unencrypted (PostgreSQL: unless the server offers TLS).
-   - `h2` (embedded): ask `mem` or `file` — no server, no docker; write `src/main/resources/schema.sql`.
+   - `h2` (embedded): ask `mem` or `file` — no server, no docker; write `src/main/resources/schema.sql`, and in
+     `file` mode `spring.sql.init.mode: always` too — Boot runs the script by itself only for an in-memory
+     database, so a file database starts without its table and says nothing (measured; `db-vendors.yaml` h2).
    - other: user *types* driver Maven coordinate, driver-class-name, JDBC URL, user — datasource + driver
      dep only, no compose.
 
@@ -419,21 +421,44 @@ Check, and fix or stop on each:
 - **sidecar worker runtime needs its artifact (per track)** — `protean.worker.runtime=sidecar` replaces the
   bootJar-exploding embed runtime with an external artifact, and the required key differs by isolation mode:
   `worker` (process track) ⇒ **`worker.sidecar.jar`** (a flat `-worker` uber-jar; a Boot fat jar will not work —
-  the release publishes one as the `worker` classifier artifact, so the user need not build it with shadow),
-  `container` ⇒ **`worker.sidecar.image`** (`ghcr.io/htcom-code/protean-worker:<ver>`, e.g. `:0.0.2`). The other
-  key is inert for that track. Protean resolves this at the **first worker spawn (first deploy)**, not at
-  startup — a missing value throws
+  Maven Central carries one as the `worker` classifier, `protean-<ver>-worker.jar`, so the user need not build it
+  with shadow), `container` ⇒ **`worker.sidecar.image`** (`ghcr.io/htcom-code/protean-worker:<ver>`, e.g.
+  `:0.0.2`). The other key is inert for that track. Protean resolves this at the **first worker spawn (first
+  deploy)**, not at startup — a missing value throws
   `IllegalStateException` there, so validate it here and let `setup.sh` re-check it before anything is deployed.
-  `worker.sidecar.shared-api` (process track only) is optional; if set it must be an existing jar. With
-  `runtime=sidecar` + `container`, do **not** scaffold the bootJar step — the image already bundles app +
-  shared-api.
+  `worker.sidecar.shared-api` (process track only) is optional; if set, every jar in it must exist before the
+  server starts, which `setup.sh` checks. At generation a missing one is a **warning**, not a block: the support
+  jar is built from the generated project (README `[sidecar ONLY]`), so it cannot exist yet. With
+  `runtime=sidecar` + `container`, do **not** scaffold the bootJar step — the workers run the image, not this app.
+- **a sidecar worker does not see this app** — it compiles a module against its own classpath only. The process
+  track's is `worker.sidecar.jar` plus `worker.sidecar.shared-api`, which protean appends verbatim after the
+  platform path separator (so several jars are `:`-joined, `;`-joined on Windows); the container track's is the
+  image's `/app/*`, and it reads no `shared-api` at all (measured on 0.0.2). So a module that extends
+  `{{PKG}}.support.BaseService` fails to compile at its first deploy — `worker module deploy failed: <id>`, an
+  `isError` result over MCP and a `409` over REST, with the cause in neither the answer nor the host log — and so
+  does one carrying `@Operation` without the swagger jar, which `interface_spec_validator`'s gate-2 rule makes
+  every endpoint module carry. **Warn**, and keep the README's `[sidecar ONLY]` parts: process track — a jar of
+  the support package, plus `swagger-annotations` when the module classpath has it, listed in
+  `worker.sidecar.shared-api`; container track — a derived image `FROM <sidecar.image>` that copies the same jars
+  into `/app/` (measured: the stock image fails such a module, the derived one deploys it). **Block**
+  `runtime=sidecar` with deployment infra ≥ `container`: the image this skill builds carries neither the sidecar
+  jar nor the support jar, so no worker of it can start a module.
 - **no conflicts** — e.g. data access / shared beans / library modules with `isolation.mode` = worker/container
   (host beans can't be injected there); a `worker.*`/`bridge.*` value set while isolation is in-process (inert — warn).
   **`protean.bridge.auth-enabled` is the exception — it is never inert.** See the next rule.
 - **the bridge endpoint is never left open** — `protean.bridge.auth-enabled: true` is written for EVERY
   selection (it is in `application.yml.template`; do not ask it, and assert it in `ConfigMatchesSelectionTest`).
   Why: the key's `desc` and `emit` in `protean-options.yaml`. **Block** a configuration that sets it to `false`
-  unless `SecurityConfig` is emitted and still carries its `/__bridge/**` deny.
+  unless `SecurityConfig` is emitted and still carries its `/__bridge/**` deny. **Block** `protean.worker.rpc-bridge`
+  `true` with MCP OAuth under `worker` isolation: `SecurityConfig`'s deny refuses every worker→host call with 403,
+  and opening that rule needs a credential the workers present to this app's filter chain — a design this skill
+  does not have. Without MCP OAuth there is no `SecurityConfig`, and the bridge's own auth guards it. Under
+  `container` isolation the key does nothing — protean 0.0.2's `ContainerWorkerIsolation` has no RPC bridge — so
+  **warn** that it is inert there.
+- **the image cannot resolve a local-only protean** — a coordinate on the mavenLocal path (step 2: a `-SNAPSHOT`
+  one, or one the Central probe did not find) with deployment infra ≥ `container`: **block**. The Dockerfile
+  resolves dependencies inside the build stage, which has no `~/.m2`, so the image build fails — and with it
+  `docker compose up --build` and the CI image job. Offer infra `none`, or a coordinate Maven Central serves.
 - **container isolation does not run inside the generated image** — `isolation.mode=container` with deployment
   infra ≥ `container`: **warn**. protean starts each worker with the `docker` CLI, and the image carries neither
   the CLI nor the daemon socket (mounting the socket would make the app equivalent to host root). The image
@@ -481,8 +506,11 @@ Check, and fix or stop on each:
     account the grant tables.
   - **the JDBC driver** — add the vendor's `driver_dep` to `build_deps`. protean declares both drivers
     `optional`, so it does not arrive transitively and the admin connection has no driver without it; the
-    workers of the embed runtime take theirs from the same classpath. With `worker.runtime=sidecar` the driver
-    has to be inside the sidecar artifact already, which this skill cannot check — **warn**.
+    workers of the embed runtime take theirs from the same classpath. A custom dialect names no coordinate:
+    write `build.gradle.template`'s commented REQUIRED line instead (its GENERATOR) and **warn** that the first
+    deploy fails until the user fills it in — as `admin DB credentials failed validation`, which names no driver
+    (measured; the log has no cause either). With `worker.runtime=sidecar` the driver has to be inside the
+    sidecar artifact already, which this skill cannot check — **warn**.
   - **container isolation + docker DB** — **force** `protean.worker.container.network={{NAME_KEBAB}}-db_default`
     and `protean.worker.container.db-host=` the DB container's name (`protean-{{NAME}}-mysql` /
     `protean-{{NAME}}-postgres`), and say so. The DB compose file publishes its port on `127.0.0.1` only, and on
@@ -708,7 +736,7 @@ Engine:
   - `BaseService` (abstract, empty) and `BaseMapper` (interface, empty) — supertypes a deployed module's service
     and Mapper extend. They must live in the HOST app: a module deploys as source and `RuntimeCompiler` inherits
     `java.class.path`, so a supertype it names has to resolve there. Tell the user to extend them from module
-    sources — and warn that under `worker.runtime=sidecar` this package must be in the curated shared-api jar.
+    sources — and under `worker.runtime=sidecar` say what step 8's "a sidecar worker does not see this app" says.
   - `CommonFilter` (`OncePerRequestFilter`, `@Order(HIGHEST_PRECEDENCE + 20)`) — sits after protean's
     `CorrelationIdFilter`/`RequestTraceFilter` and **before** Spring Security, so it sees every request including
     the ones security rejects, but has no Principal.
@@ -737,6 +765,10 @@ Engine:
   - the user asked for a different `authorizer` policy (`Decision.allow()` for some actions — step 8 never offers
     it) → change those rows of the authorizer test's `callers()`, keeping the DEBUG and unauthenticated rows unless
     those were opened too, and reword every README sentence that says the policy refuses those actions;
+  - `authorizer` with `protean.mcp.debug.enabled=true` → follow the `DEBUG` GENERATOR notes of the fragment and of
+    its test: DEBUG opens to `mcp.admin`. protean refuses `debug.*` by itself while the flag is off, before the
+    authorizer is asked (measured), so a refusing branch is reached only with the flag on — every debug tool
+    refused, under a message about a flag that is not off;
   - `custom_mcp_tool` generated READ-only (its `GENERATOR:` note) → the test expects `READ` and a read-only hint;
     a different `call()` → rewrite the echo test, keep the contract tests;
   - `builtin_tool_override` wraps another tool → the test's `TARGET` is the same string;
@@ -815,9 +847,22 @@ Engine:
     "Check the provisioning database is up" step and `docs/ci-cd.md`'s "Before the first deploy");
     `<<secret-envs>>` — one line per name in `{{SECRET_ENVS}}` other than `WORKER_DB_ADMIN_PASSWORD`, so a
     secret the host path checks in `setup.sh` is also required on the container path. In the compose file
-    that is `NAME: ${NAME:?set NAME in .env}`; in `.env.example` an empty `NAME=`; in `deploy.yml` the pair
-    `echo "NAME=${{ secrets.NAME }}" >> .env` and `required="$required NAME"`. `ci.yml` needs none of them: its
-    smokes never deploy a module, and protean reads these values only then.
+    that is `NAME: ${NAME:?set NAME in .env}`; in `.env.example` an empty `NAME=`; in `deploy.yml` the job
+    `env:` line `NAME: ${{ secrets.NAME }}` and `required_secrets="$required_secrets NAME"` — never a line in
+    `.env`, which passes the value through the shell and compose's `.env` parser (`$`, backticks, quotes and
+    surrounding spaces change; measured); a row in `docs/docker.md` and `docs/secrets.md`. `ci.yml` needs none of
+    them: its smokes never deploy a module, and protean reads these values only then.
+    `<<callback-envs>>` — one line per environment variable `amoeba.deploy-callback.headers` references
+    (`PRIVATE-TOKEN: ${GITLAB_TOKEN:}` names `GITLAB_TOKEN`), with no `:?` anywhere: the webhook fails open, and a
+    missing token must not stop the container. Unset, the header goes out empty (measured: the call arrives and
+    `callbackStatus` reads `sent (HTTP 200)` when the endpoint takes it); an endpoint that refuses it shows up as
+    `callbackStatus`. compose `NAME: ${NAME:-}`, `.env.example` an empty `NAME=`, `deploy.yml` the job `env:` line
+    only (not required), a row in `docs/docker.md`, and at `full` one in `docs/secrets.md`'s Actions table.
+    `[h2 file ONLY]` — with an h2 DataSource in `file` mode (data access, or the jdbc module-store's own) the
+    file under `/app/data` gets a named volume: the mount and the volume in compose, `/app/data` in the
+    Dockerfile's `mkdir` (a named volume takes its mount point's ownership from the image), a row in
+    `docs/docker.md`'s "Volumes". Without it the database lives in the container's own layer, and every recreate
+    — `down`, an `up --build` — loses it, jdbc-stored modules included.
     `[existing server]` — with `{{HAS_DB_EXTERNAL}}` true and a mysql / postgresql DataSource (a typed `other`
     vendor has no `DB_PORT` line to change) `DB_PORT` loses its fallback, like `DB_HOST`: empty in
     `.env.example`, `:?` in compose, `none` / required in `docs/docker.md` and a row in `docs/secrets.md`
@@ -952,17 +997,18 @@ Engine:
 - **wrapper** — provision with `gradle wrapper --gradle-version 8.14.5` in the new dir (or copy an existing one).
 - **`settings.gradle`** (always) — from `templates/settings.gradle.template`. Easy to forget because nothing else
   references it, and the cost is not just `rootProject.name`: it carries the **foojay toolchain resolver**, which
-  is what provisions JDK 21 on a machine that does not have one. Omit it and `setup.sh`'s JDK 21 preflight fails
-  on exactly the fresh-clone case the resolver exists for.
+  is what provisions JDK 21 on a machine that does not have one. `setup.sh` lets an older JDK through with a
+  warning on the strength of it (measured: a JDK 17 machine builds, runs and deploys a module); omit it and that
+  machine fails at the first `./gradlew` call instead.
 - **README.md** (from template — list the selected capabilities), **`.gitignore`**, **`Application.java`**.
   The README template is written for the fullest selection; its comments mark what to drop or reword
   (`[OPTIONAL docker DB]`, the five RCE warnings, `[MCP ONLY]`, `[REST deploy]`, `[signature ONLY]`,
-  `[approval ONLY]`, `[admin off ONLY]`, `[review ONLY]`, `[auto-provision ONLY]`, `[data_access ONLY]`, the
-  tests-gate sentence, `Layout`, and the per-capability blocks). Apply every one — a section about a database, a
-  gate or a file this project does not have is the most common thing a generated README gets wrong. The
-  "Deploy a module" section has to show a deploy that works in this configuration: step 8's "a module can be
-  deployed" names the path, and the README's markers follow it. Point at it by that title, not by number — the
-  sections are renumbered when there is no docker DB.
+  `[approval ONLY]`, `[admin off ONLY]`, `[review ONLY]`, `[sidecar ONLY]`, `[auto-provision ONLY]`,
+  `[data_access ONLY]`, the tests-gate sentence, `Layout`, and the per-capability blocks). Apply every one — a
+  section about a database, a gate or a file this project does not have is the most common thing a generated
+  README gets wrong. The "Deploy a module" section has to show a deploy that works in this configuration: step
+  8's "a module can be deployed" names the path, and the README's markers follow it. Point at it by that title,
+  not by number — the sections are renumbered when there is no docker DB.
 - **`application-worker.yml`** (MCP OAuth + `worker`/`container` isolation with `worker.runtime=embed`) — from `templates/application-worker.yml.template` into `src/main/resources/`. Step 8,
   "workers do not inherit `SecurityConfig`". The README's Layout line and its Security paragraph
   (`[OPTIONAL worker security-off]`) go with it.
@@ -973,7 +1019,9 @@ Engine:
   installed (the README's method); if only this skill's folder was copied and the file is absent, say so and
   skip the copy rather than writing one from memory.
 - **setup.sh** (always — the FINAL artifact) — from `templates/setup.sh.template`, `chmod +x`. A Linux/Ubuntu
-  install-and-run script for this exact configuration: preflight (JDK 21 via javac, gradlew, protean jar in
+  install-and-run script for this exact configuration: preflight (a JDK — none or a JRE stops it, one older than
+  21 is a warning because the toolchain downloads 21; JRE 21 is refused because `run`'s launcher would pick it and
+  modules then fail with `no system JavaCompiler`, measured — gradlew, protean jar in
   mavenLocal when SNAPSHOT, Docker daemon + compose when a docker DB, sidecar artifact when
   `worker.runtime=sidecar`, free port) → `docker compose -f {{DB_COMPOSE_FILE}} up -d --wait` (if docker DB) →
   `./gradlew run`. Fill `{{DB_COMPOSE_FILE}}` and `{{DB_PORT_DEFAULT}}` (above),
@@ -1095,13 +1143,15 @@ every command byte-for-byte** — a translated or "tidied" command is one the us
   deploy (its header says how; the admin password goes into a copy outside the repository) — and print the
   vendor's `warning` (MySQL shared instance: all of `limits`); then `export WORKER_DB_ADMIN_URL=<the admin URL
   with the host and port typed in step 7>` (not for a custom dialect, whose typed URL is the fallback) and
-  `export WORKER_DB_ADMIN_PASSWORD=<…>`. At infra ≥ `container` these are the `.env` values.
+  `export WORKER_DB_ADMIN_PASSWORD=<…>`. At infra ≥ `container` these are the `.env` values. A custom dialect
+  gets no file; say instead that `build.gradle`'s commented `runtimeOnly '<your JDBC driver>'` has to be filled
+  in before the first deploy.
 - `./gradlew test` again after any change — the suite step 10 just ran (and its result, in one line).
 - `git update-index --chmod=+x gradlew setup.sh` before the first commit, at every level — a mode bit
   `.gitattributes` cannot fix (step 9).
 - **(step 6 ≥ `container`) the container path**, printed as its own short block:
   ```
-  cp .env.example .env          # fill in the required values — OAUTH_ISSUER_URI has no default
+  cp .env.example .env          # <the values this configuration requires, or: nothing is required here>
   docker compose up -d --build
   docker compose ps             # wait for STATUS to read (healthy)
   ```
@@ -1109,9 +1159,11 @@ every command byte-for-byte** — a translated or "tidied" command is one the us
   `docker compose -f docker-compose.yml -f docker-compose.local-db.yml up -d --build`.
   With a docker provisioning DB, first `docker compose -f docker-compose.db.yml up -d --wait` (the app joins
   its network).
-  Say that `down` keeps the module-store volume and `down -v` discards every deployed module — except with the
-  jdbc module-store, where the modules are in the database and `down -v` on the database's compose file is
-  what loses them.
+  Name in the `cp` comment what `.env` must carry here (MCP OAuth: `OAUTH_ISSUER_URI`, which has no default;
+  a server DB's password; the secret envs) — with none of them, say nothing is required. Say that `down` keeps
+  the module-store volume and `down -v` discards every deployed module — except with the jdbc module-store,
+  where the modules are in the database: `down -v` on the database's compose file loses them, with an H2 file
+  the app's own `down -v` (its h2-data volume), with H2 mem every restart, and an existing server keeps them.
 - **(step 6 = `full`) what a human must do before CI can work** — this is setup, not verification, so print it
   as a checklist rather than as commands to paste blindly: register the runner
   (`cd .github/runner && cp .env.example .env && docker compose up -d`); add the Actions

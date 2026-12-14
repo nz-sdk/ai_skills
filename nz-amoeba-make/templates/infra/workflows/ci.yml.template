@@ -248,8 +248,8 @@ jobs:
           # ★ Secured samples only (SECURED_MCP 'true'): OAUTH_ISSUER_URI is NOT this app's own address — it is
           #   the EXTERNAL Authorization Server's issuer. Why an unreachable value is used: see the EXPECTED_ISSUER
           #   comment in env above. Verifying with a real token would mean standing up the Authorization Server as
-          #   a third container; that is separate work. A secured sample's README covers the manual check (§4 and
-          #   "Security").
+          #   a third container; that is separate work. A secured sample's README covers the manual check ("Deploy
+          #   a module" and "Security").
           # Only what this configuration reads is passed. An unsecured app has no issuer, and a project without
           # a server database has no DB_* — and the port is the VENDOR's, not always 3306.
           auth_env=()

@@ -75,6 +75,10 @@ dependencies {
     // survive into bytecode where Javadoc does not, so a CodeRule at review gate 2 CAN require them — but only one
     // you write yourself (the built-in ForbiddenApiRule bans four calls and checks no documentation). Adding this
     // jar makes annotated module sources compile; it enforces nothing on its own.
+    // GENERATOR: with interface_spec_validator and protean.gate.review-enabled=true (the default) replace the text
+    // from "— but only one" to the end of the paragraph above with "— and here one does: interface_spec_validator's
+    // InterfaceContractRule refuses a request mapping without @Operation, so module sources need this jar to
+    // deploy." Delete this note either way.
     // implementation 'io.swagger.core.v3:swagger-annotations:2.2.22'
     //
     // [OPTIONAL mybatis] module sources declare a Mapper interface + mapper XML. Versions match protean's own

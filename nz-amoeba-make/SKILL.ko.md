@@ -12,7 +12,7 @@
 |---|---|
 | `name` | `nz-amoeba-make` |
 | 표시 이름 | Amoeba Maker |
-| `metadata.version` | `0.5.5` |
+| `metadata.version` | `0.5.6` |
 | `license` | `AGPL-3.0-only` |
 | `description` | `prototype/<name>` 아래에 실행 가능한 Protean 소비 샘플 서버를 처음부터 스캐폴딩한다. **Protean 옵션 표면 전체**(모든 `protean.*` 설정 + 모든 소비자 확장 지점 + 데이터베이스 서브플로우)를 사용자와 함께 훑고, 그에 맞는 build·config·code·infra·README 를 생성한다. Protean 을 모르는 사용자를 위해 만들어졌다 — 어떤 설정이든 기본값과 평이한 설명을 곁들여 스킬을 통해 구성할 수 있다. 새 Protean 샘플/예제 서버를 만들거나, capability 를 시험해 보거나, 다운스트림 Protean 통합을 부트스트랩할 때 사용한다. 트리거: "make a protean sample", "scaffold a protean server", "new protean example", "protean sample 만들어" |
 
@@ -191,7 +191,9 @@
   `amoeba.skeleton.service-interface` 는 이 프로젝트의 서비스 계층 표준이고, 그 `note` 는 **답이 기본값이어도
   값을 명시해 쓰라**고 한다 — 조용히 미설정으로 남겨도 되는 항목이 아니다.
   하나는 **호환성 게이트** `amoeba.compat-gate.enabled` 다(배포된 module 은 같은 major 안에서 추가만 할 수 있다).
-  비상 스위치이므로 `true` 로 명시하고 assert 하되, `false` 를 선택지로 내밀지 않는다.
+  비상 스위치이므로 `true` 로 명시하고 assert 하되, `false` 를 선택지로 내밀지 않는다. MCP 가 꺼져 있으면 이것도,
+  아래 webhook 도 묻거나 쓰지 않는다 — 둘 다 `protean.mcp.enabled=true` 를 `requires` 로 갖는다. 배포 래퍼(MCP
+  도구) 안에서 돌기 때문이다.
   배경 정책(버전 규칙 · 깨는 변경 체크리스트 · expand → migrate → contract · deprecation 과 제거 규칙)은 repo 공용
   [reference/api-compatibility.md](../reference/api-compatibility.md) 이고 `create-frontend` 와 함께 쓴다. 생성 README 의
   「Changing a deployed module」 절이 그 서버 쪽 요약이다.
@@ -534,7 +536,9 @@ inert 이므로 하나도 묻지 않는다. `scopes` 를 비워 답하면 `[defa
   - `swagger_annotations` 를 선택하고 `code_rule` 을 **선택하지 않은** 경우 — 애노테이션이 장식으로 남는다.
     아무것도 그것을 요구하지 않는다. 기본으로 제공되는 규칙은 `ForbiddenApiRule`(금지 호출 4개, 문서화에 대해서는
     아무 말도 하지 않음)뿐이기 때문이다. 문서화된 인터페이스를 보장하는 것이 목적이었다면 `CodeRule` 이 함께
-    와야 한다.
+    와야 한다. **단** `interface_spec_validator` 를 고르고 승진 게이트 ② 가 켜져 있으면(`protean.gate.review-enabled`,
+    기본값) 이 경고를 내지 않는다: 그 `InterfaceContractRule` 이 바로 그런 규칙이라 `@Operation` 없는 request
+    mapping 을 배포에서 거부한다(실측 `… is a request mapping without @io.swagger.v3.oas.annotations.Operation`).
 
   둘 다 켰을 때도 그 조합이 사주는 것을 과장하지 말 것: 바이트코드 규칙은 애노테이션의 **존재**를 요구할 수
   있지만, 그 설명 텍스트가 다른 데 게시된 문서와 일치하는지는 대조하지 않는다.
@@ -544,9 +548,32 @@ inert 이므로 하나도 묻지 않는다. `scopes` 를 비워 답하면 `[defa
   **경고**한다: 모든 호출자가 `caller == null` 로 도착하므로 프래그먼트의 `DEPLOY`/`UPDATE`/`DELETE`/`APPROVE`
   분기가 전부 거부하고, MCP 로는 모듈을 배포할 수 없다 — `[PERMISSION_DENIED] authentication with an mcp.* scope
   is required for DEPLOY`(실측). 반면 `/platform/**` 의 REST 관리 API 는 아무것도 검사하지 않는다. README 가 둘 다
-  말하고(네 번째 경고문) 로컬 데모가 쓸 REST 배포 명령을 보여 준다. 두 가지 탈출구를 제시한다 — 인증을 붙이거나
-  (`mcp.authorization.resource` 를 설정하면 issuer 프롬프트가 강제된다), 로컬 데모라면 `authorize()` 를
-  `Decision.allow()` 로 완화한다. 차단이 아니라 경고다: "전부 거부"는 로컬 샘플에서 정당한 안전 기본값이다.
+  말하고(네 번째 경고문) 로컬 데모가 쓸 REST 배포 명령을 보여 준다. 탈출구는 하나만 제시한다 — 인증을 붙인다
+  (`mcp.authorization.resource` 를 설정하면 issuer 프롬프트가 강제된다). `authorize()` 를 `Decision.allow()` 로
+  완화하자고 제시하지 **않는다**: README 경고문, 프래그먼트 머리말, 동반 테스트가 모두 「전부 거부」 정책을
+  설명하므로, 완화하면 그 셋이 샘플의 실제 동작과 반대로 말하게 된다 — 로컬 데모에는 이미 REST 배포가 있다.
+  차단이 아니라 경고다: "전부 거부"는 로컬 샘플에서 정당한 안전 기본값이다.
+- **모듈을 배포할 길이 있다** — protean 은 모듈을 MCP(`/platform/mcp`)나 REST 관리 API(`POST /platform/modules`)로
+  받는다. `protean.admin.enabled=false` 는 두 번째를 없앤다: `/platform/modules`, `/platform/config`,
+  `/platform/traces`, `/platform/shared-libs`, `/platform/scopes` 가 404 이고 `/platform/mcp` · `/platform/runtimes`
+  는 남는다(실측). 첫 번째는 `protean.mcp.enabled=false` 일 때, MCP OAuth 없이 `authorizer` capability 를 골랐을
+  때(앞 규칙), `protean.gate.signature.required=true` 일 때 쓸 수 없다 — protean 0.0.2 의 MCP 배포에는 서명 필드가
+  없어 MCP 배포는 모두 `[GATE_FAILED] promotion gate signature failed: signature missing (signerKeyId/signature
+  required)` 로 답하고, 최상위에 `signerKeyId` · `signature` 를 실은 REST 본문은 `ACTIVE` 에 이른다(실측). 그 셋 중
+  하나가 `protean.admin.enabled=false` 와 함께면 **차단**한다: 모듈을 배포할 수단이 없다. 그 밖에는 **경고**하고,
+  README 가 그에 맞춰 무엇을 하는지 말한다:
+  - `protean.mcp.enabled=false` — REST 관리 API 가 유일한 입구이고 아무것도 인증하지 않는다(MCP OAuth 는 MCP 가
+    있어야 한다). README 는 다섯 번째 경고문과 REST 배포를 쓴다.
+  - MCP 를 켠 채 `protean.gate.signature.required=true` — 모듈은 REST 로만, 서명해서 들어간다. README 는 MCP 배포
+    대신 서명 절차를 싣는다. MCP 에 서명 필드가 없는 것은 protean 이 고칠 일이다.
+  - `protean.admin.enabled=false` — MCP 가 유일한 관리 수단이다(`protean.list_modules` / `protean.get_module` /
+    `protean.uninstall_module`). README 의 REST 상태 · scope 명령은 MCP 호출로 바뀐다.
+  - `protean.gate.approval.required=true` — gate 를 통과한 배포는 `PENDING_APPROVAL` 에 머물고 승인 전에는 아무것도
+    서빙하지 않는다. 승인은 MCP `protean.approve_module {"id","approver"}` 또는 REST
+    `POST /platform/modules/{id}/approve?approver=`(`approver` 는 필수 — 없으면 400). 대기 중인 모듈은
+    `protean.list_modules` 와 `GET /platform/modules` 에 나오지 않고 `protean.get_module` 과
+    `GET /platform/modules/{id}` 에만 보인다(실측). 첫 설치만 기다린다: 승인된 모듈의 갱신
+    (`PUT /platform/modules/{id}`)은 곧바로 `ACTIVE` 다(실측). README 는 승인 단계를 더한다.
 - **인증은 있는데 authorizer 가 없다** — MCP OAuth 를 켰는데(`mcp.authorization.resource` 설정) `authorizer`
   capability 를 **고르지 않았으면** **경고**한다: `SecurityConfig` 는 `mcp.read` / `mcp.write` / `mcp.admin` 중
   하나만 있는 토큰이면 `/platform/mcp` 로 들여보내고, protean 의 기본 authorizer 는 모든 동작을 허용한다 — 그래서
@@ -699,8 +726,9 @@ infra 가 선택을 따르게 하는 셋:
   `ScopePolicyTest`(클래스 · 파일)가 되고 그 안의 `ExampleAuthorizer` 도 모두 `ScopePolicy` 가 된다. 내보낸
   fragment 마다 테스트 하나(DbDialect 는 레코드 둘이 가리켜도 하나). 테스트는 일부러 벤더 · 이름에 중립적으로
   썼지만, **fragment 의 동작을 바꾸면 같은 단계에서 그 테스트도 바꾼다** — 각 템플릿 머리말이 어느 행인지 적는다:
-  - 8 단계에서 로컬 데모용으로 `authorizer` 를 완화(일부 동작을 `Decision.allow()`)했다 → authorizer 테스트
-    `callers()` 의 그 행을 바꾼다. DEBUG · 미인증 행은 그것까지 열지 않았다면 그대로 둔다.
+  - 사용자가 다른 `authorizer` 정책을 요청했다(일부 동작을 `Decision.allow()` — 8 단계는 이를 제시하지 않는다)
+    → authorizer 테스트 `callers()` 의 그 행을 바꾸고(DEBUG · 미인증 행은 그것까지 열지 않았다면 그대로 둔다),
+    정책이 그 동작을 거부한다고 말하는 README 문장을 모두 고쳐 쓴다.
   - `custom_mcp_tool` 을 읽기 전용으로 만들었다(그 `GENERATOR:` 메모) → 테스트는 `READ` 와 read-only hint 를
     기대한다. `call()` 을 달리 만들었다면 echo 테스트를 고쳐 쓰고 계약 테스트는 남긴다.
   - `builtin_tool_override` 가 다른 도구를 감싼다 → 테스트의 `TARGET` 을 같은 문자열로.
@@ -916,9 +944,12 @@ infra 가 선택을 따르게 하는 셋:
   — `templates/application-worker.yml.template` 에서 `src/main/resources/` 로. 8 단계 「워커는 `SecurityConfig` 를
   물려받지 않는다」. README 의 Layout 줄과 Security 문단(`[OPTIONAL worker security-off]`)이 함께 간다.
   README 템플릿은 가장 많이 고른 구성을 기준으로 쓰여 있고, 무엇을 빼거나 고쳐 쓸지는 주석이 표시한다
-  (`[OPTIONAL docker DB]`, RCE 경고 두 판, `[auto-provision ONLY]`, `[data_access ONLY]`, tests gate 문장,
-  `Layout`, capability 별 블록). 전부 적용한다 — 이 프로젝트에 없는 데이터베이스 · 게이트 · 파일을 다루는 절이
-  생성된 README 가 가장 흔하게 틀리는 지점이다.
+  (`[OPTIONAL docker DB]`, RCE 경고 다섯 판, `[MCP ONLY]`, `[REST deploy]`, `[signature ONLY]`, `[approval ONLY]`,
+  `[admin off ONLY]`, `[review ONLY]`, `[auto-provision ONLY]`, `[data_access ONLY]`, tests gate 문장, `Layout`,
+  capability 별 블록). 전부 적용한다 — 이 프로젝트에 없는 데이터베이스 · 게이트 · 파일을 다루는 절이 생성된
+  README 가 가장 흔하게 틀리는 지점이다. 「Deploy a module」 절은 이 구성에서 실제로 되는 배포를 보여야 한다:
+  8 단계 「모듈을 배포할 길이 있다」가 그 길을 정하고, README 표식이 그것을 따른다. 그 절은 번호가 아니라 제목으로
+  가리킨다 — docker DB 가 없으면 절 번호를 다시 매긴다.
 - **`docs/api-compatibility.md`**(`interface_spec_validator` 를 골랐을 때) — repo 공용
   [reference/api-compatibility.md](../reference/api-compatibility.md) 를 프로젝트에 그 이름으로 복사한다(정책
   문서가 스스로 그렇게 요구한다). README 의 "Changing a deployed module" 절이 그 파일을 가리키게 한다. 사용자가
@@ -1019,7 +1050,13 @@ Docker 도 필요 없다. 그래서 실패는 기계 탓이 아니라 생성물 
   말한다: 워커가 `build/libs/*-boot.jar` 로 뜨므로 그것이 없으면 첫 배포가 `bootJar lookup failed (build/libs).
   'gradle bootJar' required` 로 실패한다(실측) — `build.gradle` 이나 리소스를 바꾸면 다시 만든다.
 - (MCP) `curl -s localhost:{{PORT}}/platform/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`.
-- 배포된 모듈 엔드포인트를 호출해 본다. 상태는 `curl localhost:{{PORT}}/platform/modules`.
+- 배포된 모듈 엔드포인트를 호출해 본다. 상태는 `curl localhost:{{PORT}}/platform/modules` — 승인 gate 면
+  `/platform/modules/<id>`(목록은 대기 중인 모듈을 숨긴다), `protean.admin.enabled=false` 면 그 경로가 404 이므로
+  README 의 `protean.get_module` 호출로.
+- (MCP 끔) REST 관리 API 가 입구이고 포트에 닿는 누구에게나 열려 있다고 말하고, README 의 REST 배포를 출력한다.
+  (`protean.gate.signature.required`) MCP 배포는 `signature missing` 으로 답한다고 말하고 README 의 서명 REST
+  배포를 가리킨다.
+- (승인 gate) 첫 설치가 `PENDING_APPROVAL` 에서 멈춘다고 말하고 README 의 승인 명령을 출력한다.
 - (MCP OAuth) 위 두 명령은 URL 뒤에 `-H "Authorization: Bearer $TOKEN"` 을 붙여 출력하고, `TOKEN` 을 어디서
   얻는지(issuer 의 access token, `aud` = resource 식별자) 말한다 — 없으면 각각 401 이고, 서버가 고장 난 것처럼
   보인다. `./gradlew run` 앞에 `export OAUTH_ISSUER_URI=<8 단계에서 입력한 issuer>` 를 출력한다: 입력한 값은 어느

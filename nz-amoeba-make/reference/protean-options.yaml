@@ -1409,21 +1409,24 @@ capabilities:
       optional, so it is a hard `requires` rather than a prompt. Selecting this capability must force
       module_classpath `swagger_annotations` on.
 
-      ★ FILE OWNERSHIP — SAY THIS WHEN THE CAPABILITY IS SELECTED. The module author writes EXACTLY FOUR files:
-      <X>ServiceImpl.java, <X>Mapper.java (the interface), mapper/<mod>/<X>Mapper.xml and <X>ContractTest.java.
+      ★ FILE OWNERSHIP — SAY THIS WHEN THE CAPABILITY IS SELECTED. With MyBatis data access the module author
+      writes EXACTLY THREE files: <X>ServiceImpl.java, mapper/<mod>/<X>Mapper.xml and <X>ContractTest.java.
       Everything else is server-owned and rewritten from the spec on every deploy: <X>Controller.java,
-      <X>Service.java (the interface), every request/response DTO plus one <Op>Row per read operation, and
-      <X>MyBatisConfig.java. gen/SkeletonGeneratorTest#ownershipSplitIsAsDeclared asserts both lists file by file —
-      read it rather than any prose summary, this one included.
-      TWO WAYS THIS GETS MISREAD, both observed: (1) THE MAPPER INTERFACE IS AUTHOR-OWNED. It is generated from the
-      spec as a seed, which reads like a server-owned file, so a summary that lists it as generated makes an author
-      look like they are redoing generated work when they are doing their job. (2) <X>MyBatisConfig IS server-owned
-      even though the previous convention had it hand-written. With service-interface=false the split shifts by one:
-      <X>Service.java becomes author-owned and <X>ServiceImpl disappears (ServiceLayerOptionTest pins that).
+      <X>Service.java (the interface), every request/response DTO plus one <Op>Row per read operation,
+      <X>Mapper.java (the interface) and <X>MyBatisConfig.java. Without data access there is no Mapper, no XML and
+      no MyBatisConfig, so the author writes two files (measured). gen/SkeletonGeneratorTest#ownershipSplitIsAsDeclared
+      asserts both lists file by file — read it rather than any prose summary, this one included, and tell the user
+      that files[].serverOwned in the define_interface response is the only authority at run time.
+      TWO WAYS THIS GETS MISREAD, both observed: (1) THE MAPPER INTERFACE IS SERVER-OWNED. Every signature in it
+      derives from the spec, so only its XML — the SQL — is the author's; a method added to the interface is
+      discarded on the next deploy. (2) <X>MyBatisConfig IS server-owned even though the previous convention had
+      it hand-written. With service-interface=false the split shifts by one: <X>Service.java becomes author-owned
+      and <X>ServiceImpl disappears (ServiceLayerOptionTest pins that).
       The deploy response reports mistakes rather than blocking them — SpecBearingDeployTool emits replacedFiles
-      (server-owned files you submitted; your edits were discarded — one of YOUR four in here means a wrong
+      (server-owned files you submitted; your edits were discarded — one of YOUR three in here means a wrong
       filename) and seededFiles (author-owned files you omitted; ServiceImpl here means the throwing stub shipped
-      and gate 3 will roll the deploy back). Tell the user to read both.
+      and reached ACTIVE, because the spec has no probed GET — with one, gate 3 rolls the deploy back and the
+      answer is the probe failure, with no seededFiles to read; measured). Tell the user to read both.
 
       ★ WRITE THESE FOUR KEYS INTO THE GENERATED application.yml, WITH THEIR REASONS. They decide the module file
       shape, so a project that does not record them cannot explain its own generated output later — and the reasons

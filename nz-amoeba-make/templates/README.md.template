@@ -113,14 +113,15 @@ workers do not see the change until then. `./setup.sh` builds it for you.
 Override the HTTP port with `SERVER_PORT` (it drives both `server.port` and the advertised MCP address, so the two
 cannot drift). `./setup.sh` uses the same variable.
 
-## 4. Deploy a module over MCP (when MCP is enabled)
+## 4. Deploy a module
 
-<!-- GENERATOR: write exactly ONE of the four warnings below and delete the others, with this comment.
+<!-- GENERATOR: write exactly ONE of the five warnings below and delete the others, with this comment.
      [OPTIONAL secured MCP] (protean.mcp.authorization.resource is set) — the first with the `authorizer`
      capability, the second without it (protean's permissive default then decides every MCP action).
-     Otherwise — the third, or the fourth with the `authorizer` capability (it then refuses every MCP action and
-     the deploy example below answers PERMISSION_DENIED; name the authorizer class you emitted). Neither may link
-     to §Security: that section is deleted for an unsecured sample. -->
+     Otherwise, with MCP on — the third, or the fourth with the `authorizer` capability (it then refuses every MCP
+     action and the deploy example below answers PERMISSION_DENIED; put the authorizer class you emitted in
+     parentheses after `ModuleActionAuthorizer`). With protean.mcp.enabled=false — the fifth. Only the first two
+     may link to §Security: that section is deleted for an unsecured sample. -->
 > **MCP is an RCE surface** — it compiles and hot-loads submitted sources. Here an OAuth2 Resource Server stands
 > in front of it: every call to `/platform/**` needs a Bearer token from the Authorization Server named by
 > `OAUTH_ISSUER_URI`, and a `ModuleActionAuthorizer` decides each action — see [§Security](#security).
@@ -139,8 +140,14 @@ cannot drift). `./setup.sh` uses the same variable.
 > caller in this sample.** The `ModuleActionAuthorizer` decides on token scopes and there is no token, so it
 > refuses every MCP action: the deploy example below answers `PERMISSION_DENIED … mcp.* scope is required`. The
 > REST admin API under `/platform/**` checks nothing — anyone who can reach port {{PORT}} can deploy and run code
-> through it. It is a **local demo only**. Do not publish the port. Regenerate with MCP OAuth (an OAuth2 Resource
-> Server in front of `/platform/**`), or — for a local demo — let `authorize()` allow the actions you want open.
+> through it. It is a **local demo only**. Do not publish the port. To protect it, regenerate with MCP OAuth (an
+> OAuth2 Resource Server in front of `/platform/**`): the authorizer then has token scopes to decide on.
+
+> **The REST admin API is an RCE surface** — `POST /platform/modules` compiles and hot-loads submitted sources —
+> and **nothing authenticates the caller in this sample**: MCP is off, so there is no OAuth2 Resource Server and
+> that API is the way in. Anyone who can reach port {{PORT}} can deploy and run code. It is a **local demo
+> only**. Do not publish the port. To protect it, regenerate with MCP on and MCP OAuth — the Resource Server then
+> guards all of `/platform/**`, this API included.
 
 <!-- [OPTIONAL secured MCP] GENERATOR: keep the paragraph below, and the text ` -H "Authorization: Bearer $TOKEN"`
      in every `/platform/**` command of this README, only when protean.mcp.authorization.resource is set.
@@ -150,6 +157,8 @@ issued for this app (its `aud` must be the resource identifier — [§The audien
 Without it each call answers `401`. Which scope a call needs: [§Security](#security).
 <!-- [/OPTIONAL secured MCP] -->
 
+<!-- [MCP ONLY] GENERATOR: keep everything from here to [/MCP ONLY] only when protean.mcp.enabled=true; with MCP
+     off delete it, with both markers — there is no /platform/mcp, and the REST deploy below is the way in. -->
 List the tools:
 
 ```bash
@@ -163,6 +172,15 @@ endpoint the tool name uses a **dot** (`protean.deploy_module`), not the undersc
      `"controller"` — without it the pasted command is rejected — and keep the sentence below. -->
 Under auto-provision the deploy **must** carry a `scope` naming a known, ACTIVE scope.
 <!-- [/auto-provision ONLY] -->
+
+<!-- [signature ONLY] GENERATOR: with protean.gate.signature.required=true keep the paragraph below and delete the
+     MCP deploy command after it and the "Deploy a module (`deploy_module` …" paragraph before it (the `tools/list`
+     command above stays); otherwise delete this paragraph, with its markers. -->
+**This sample cannot deploy over MCP.** `protean.gate.signature.required` makes every install carry an Ed25519
+signature, and protean 0.0.2's `deploy_module` has no field for one — a deploy over MCP answers `[GATE_FAILED]
+promotion gate signature failed: signature missing (signerKeyId/signature required)`. Send a signed module to the
+REST admin API instead, below.
+<!-- [/signature ONLY] -->
 
 ```bash
 curl -s localhost:{{PORT}}/platform/mcp -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{
@@ -178,22 +196,166 @@ curl -s localhost:{{PORT}}/platform/mcp -H "Authorization: Bearer $TOKEN" -H 'Co
   }}'
 ```
 
-<!-- [authorizer without MCP OAuth] GENERATOR: keep the paragraph and the command below only with the
-     `authorizer` capability and NO protean.mcp.authorization.resource (the fourth warning above); otherwise
-     delete both, with this comment. Under auto-provision add `"scope":"<a seed scope>"` right after
-     `"controllerFqcn"`, as in the MCP example. -->
-In this sample the MCP call above is refused. To watch the module run, send the same module to the REST admin
-API, which checks nothing — the open door the warning above is about, so keep it to this local demo. `sources`
-and `tests` map each class's FQCN to its source; the answer is `201` with `"desiredState":"ACTIVE"`.
+<!-- [interface_spec_validator ONLY] GENERATOR: with that capability delete the MCP deploy command above (not the
+     paragraph before it, which holds for this deploy too) and keep the paragraphs and the commands below; without
+     it — or with the signature gate, which no MCP deploy passes —
+     delete them, with their markers. They are for the default skeleton shape, amoeba.skeleton.service-interface
+     true; with it false the authored file is `HelloService.java`, a `@Service` class with the same method and no
+     `implements HelloService` / `@Override`. Under auto-provision add `"scope":"<a seed scope>"` after
+     `"specId"`. -->
+Here a deploy has to carry a declared interface: sources alone are refused with `this deployment requires a
+declared interface`. Declare it with `amoeba.define_interface`, write the one class the server cannot derive, and
+deploy that class with the returned `specId`:
 
 ```bash
-curl -s -X POST localhost:{{PORT}}/platform/modules -H 'Content-Type: application/json' -d '{
+SPEC_ID=$(curl -s localhost:{{PORT}}/platform/mcp -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{
+  "jsonrpc":"2.0","id":2,"method":"tools/call","params":{
+    "name":"amoeba.define_interface",
+    "arguments":{
+      "moduleId":"hello","version":"1","packageName":"gen",
+      "interface":{
+        "description":"Greets a caller",
+        "operations":[{
+          "operationId":"hello","method":"GET","path":"/hello",
+          "summary":"Greet","description":"Greets the given name",
+          "parameters":[{"name":"name","in":"query","type":"string","required":false,"description":"Name to greet"}],
+          "responses":[{"status":200,"description":"Greeted","body":[
+            {"name":"message","type":"string","required":true,"description":"Greeting text"}]}]
+        }]
+      }
+    }
+  }}' | grep -o '"specId":"[^"]*"' | head -1 | cut -d'"' -f4)
+
+curl -s localhost:{{PORT}}/platform/mcp -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{
+  "jsonrpc":"2.0","id":3,"method":"tools/call","params":{
+    "name":"protean.deploy_module",
+    "arguments":{
+      "id":"hello","version":"1","specId":"'"$SPEC_ID"'",
+      "files":[
+        {"kind":"source","filename":"HelloServiceImpl.java","content":"package gen;\nimport gen.dto.HelloResponse;\nimport org.springframework.stereotype.Service;\n@Service\npublic class HelloServiceImpl extends {{PKG}}.support.BaseService implements HelloService {\n  @Override\n  public HelloResponse hello(String name) { return new HelloResponse(\"hello \" + (name == null ? \"world\" : name)); }\n}\n"}
+      ]
+    }
+  }}'
+```
+
+The first call answers with the skeleton in `files[]` (the command keeps only its `specId`); there the
+controller, the service interface and the response record are `serverOwned`. The second answers `Module hello
+deployed (ACTIVE)` with the contract test in `seededFiles` — the server wrote one, and it runs as the tests gate.
+A successful deploy uses its `specId` up (deploying with it again answers `specId '…' is unknown or expired`), and
+an id that is already deployed answers `module already deployed: hello`.
+<!-- [/interface_spec_validator ONLY] -->
+<!-- [/MCP ONLY] -->
+
+<!-- [REST deploy] GENERATOR: keep everything from here to [/REST deploy] when the MCP deploy above cannot be
+     used — protean.mcp.enabled=false (the fifth warning), the `authorizer` capability without
+     protean.mcp.authorization.resource (the fourth), or protean.gate.signature.required=true — and delete it, with
+     both markers, otherwise. Step 8 refused each of these with protean.admin.enabled=false, so the API is there.
+     Keep ONE lead-in: the part marked [signature ONLY] with the signature gate, else the first paragraph with MCP
+     off, else the second; delete the rest. With protean.gate.approval.required=true write
+     `"desiredState":"PENDING_APPROVAL"` for `"desiredState":"ACTIVE"`. Under auto-provision add
+     `"scope":"<a seed scope>"` right after `"controllerFqcn"`, as in the MCP example. With the signature gate add
+     `,"signerKeyId":"<keyId>","signature":"<signature>"` after the `tests` map, writing the key id configured
+     under protean.gate.signature.keys for `<keyId>` (`<signature>` stays: the reader fills it in). With
+     interface_spec_validator and protean.gate.review-enabled=true put
+     `  @io.swagger.v3.oas.annotations.Operation(summary = \"Greet\")\n` right before `  @GetMapping(\"/hello\")` in
+     the source: its gate-2 rule refuses a request mapping without one, on this path too (`… is a request mapping
+     without @io.swagger.v3.oas.annotations.Operation`). -->
+MCP is off in this sample, so a module goes in through the REST admin API — the open door the warning above is
+about, so keep it to this local demo. `sources` and `tests` map each class's FQCN to its source; the answer is
+`201` with `"desiredState":"ACTIVE"`.
+
+In this sample the MCP call above is refused. To watch a module run, send it to the REST admin API, which checks
+nothing — the open door the warning above is about, so keep it to this local demo. `sources` and `tests` map each
+class's FQCN to its source; the answer is `201` with `"desiredState":"ACTIVE"`.
+
+<!-- [signature ONLY] -->
+Send the module to the REST admin API, signed: `sources` and `tests` map each class's FQCN to its source, and
+`signerKeyId` and `signature` sit beside them. The answer is `201` with `"desiredState":"ACTIVE"`. protean reads
+the body into a module descriptor and checks the signature over a canonical form of it, so spacing and field
+order do not matter but every value does — sign the module you send and change nothing afterwards. One field
+added after signing answers `422 signature mismatch (tampered or wrong key)`; an unsigned body answers
+`422 signature missing`. The key is the private half of the pair whose public half is configured under
+`protean.gate.signature.keys`; keep it off the server.
+<!-- [OPTIONAL secured MCP] Keep the next sentence only when protean.mcp.authorization.resource is set. -->
+The call needs a token carrying **`mcp.admin`** ([§Security](#security)).
+<!-- [/OPTIONAL secured MCP] -->
+
+```java
+// ModuleSigning (org.htcom.protean.gate) and ModuleDescriptor (org.htcom.protean.module) come with protean, and
+// both need jackson-databind beside it on the classpath (this app's runtime classpath has both).
+// Once: ModuleSigning.generateKeyPair(); ModuleSigning.publicKeyToBase64(pair.getPublic()) is the configured key,
+// and pair.getPrivate().getEncoded() (PKCS#8) is what to keep — read it back as on the next line.
+PrivateKey privateKey = KeyFactory.getInstance("Ed25519").generatePrivate(new PKCS8EncodedKeySpec(pkcs8Bytes));
+ObjectMapper om = new ObjectMapper();
+ModuleDescriptor d = om.readValue(body, ModuleDescriptor.class);   // body: the JSON below, without the two fields
+String signature = ModuleSigning.sign(d, privateKey);              // Base64 — the value of "signature"
+```
+<!-- [/signature ONLY] -->
+
+```bash
+curl -s -X POST localhost:{{PORT}}/platform/modules -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{
   "id":"hello","version":"1","controllerFqcn":"gen.HelloController","componentFqcns":["gen.HelloController"],
   "sources":{"gen.HelloController":"package gen;\nimport org.springframework.web.bind.annotation.*;\n@RestController\npublic class HelloController {\n  public static String up(String s){ return s.toUpperCase(); }\n  @GetMapping(\"/hello\")\n  public String hello(@RequestParam(defaultValue=\"world\") String name){ return \"hello \"+up(name); }\n}\n"},
   "tests":{"gen.HelloTest":"package gen;\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.assertEquals;\nclass HelloTest {\n  @Test void up(){ assertEquals(\"HI\", HelloController.up(\"hi\")); }\n}\n"}
 }'
 ```
-<!-- [/authorizer without MCP OAuth] -->
+<!-- [/REST deploy] -->
+
+<!-- [approval ONLY] GENERATOR: keep everything from here to [/approval ONLY] only with
+     protean.gate.approval.required=true. Name only the surfaces this sample answers on — the MCP tools and the
+     MCP command when MCP is on and no authorizer refuses it (not the fourth warning; the signature gate does not
+     stop an approval), the REST paths and the REST command when protean.admin.enabled is true; with both commands
+     kept, write "with either command". -->
+**A first install stops at `PENDING_APPROVAL` here** (`protean.gate.approval.required`): the gates passed, but the
+module serves nothing until a person approves it. A pending module is missing from `protean.list_modules` and
+`GET /platform/modules` — ask for it by id instead (`protean.get_module`, `GET /platform/modules/hello`). Approve
+it, naming yourself for `your-name` (`approver` is required; in the URL, write a space as `%20`):
+
+```bash
+curl -s localhost:{{PORT}}/platform/mcp -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{
+  "jsonrpc":"2.0","id":3,"method":"tools/call","params":{
+    "name":"protean.approve_module","arguments":{"id":"hello","approver":"your-name"}}}'
+curl -s -X POST 'localhost:{{PORT}}/platform/modules/hello/approve?approver=your-name' -H "Authorization: Bearer $TOKEN"
+```
+
+Only the first install waits: an update of an approved module (`PUT /platform/modules/hello`) goes straight to
+`ACTIVE` with protean 0.0.2.
+<!-- [/approval ONLY] -->
+
+<!-- GENERATOR: the sentence below is for protean.gate.tests-enabled=true (the default). With that gate off write
+     instead: "The tests gate is off in this sample (`protean.gate.tests-enabled: false`), so the bundled test is
+     not run at deploy. Then:" With the approval gate write "to reach `PENDING_APPROVAL`" for "to reach `ACTIVE`", and
+     "Once approved:" for "Then:". After the interface_spec_validator MCP deploy the first command answers
+     `{"message":"hello protean"}` — write that for `hello PROTEAN`. -->
+The bundled test runs as a **deploy gate**; it must pass for the module to reach `ACTIVE`. Then:
+
+<!-- GENERATOR: the second command shows the deployment state. Keep it with protean.admin.enabled=true, and with
+     the approval gate write `/platform/modules/hello` for `/platform/modules` (the list hides a pending module).
+     With the admin API off that path answers 404: delete the command, and keep the part marked [admin off ONLY];
+     otherwise delete that part, with its markers. -->
+```bash
+curl 'localhost:{{PORT}}/hello?name=protean'      # → hello PROTEAN
+curl localhost:{{PORT}}/platform/modules -H "Authorization: Bearer $TOKEN"          # deployment state
+```
+
+<!-- [admin off ONLY] -->
+`protean.admin.enabled: false` turns the REST admin API off: `/platform/modules`, `/platform/config`,
+`/platform/traces`, `/platform/shared-libs` and `/platform/scopes` answer `404`. MCP is the only way to see and
+manage modules — `protean.list_modules`, `protean.get_module`, `protean.uninstall_module`:
+
+```bash
+curl -s localhost:{{PORT}}/platform/mcp -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{
+  "jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"protean.get_module","arguments":{"id":"hello"}}}'
+```
+<!-- [/admin off ONLY] -->
+
+**After deploying, read the module's state — the deployment-state command above, not the deploy answer — and
+check `desiredState: ACTIVE` AND `boundGeneration != null`.** With a null generation there the state reads ACTIVE
+while no route is bound, so every endpoint 404s — and that 404 is the server's, not your module's, which makes it
+read like a client wiring problem. The deploy answer itself says `"boundGeneration":null` even when the routes are
+bound.
 
 <!-- [auto-provision ONLY] Drop this section when protean.worker.db.auto-provision is not on.
      GENERATOR: fill `<seed scopes>` with protean.worker.db.scopes, and write the vendor's words — MySQL: one
@@ -217,6 +379,10 @@ of database provisioning **and** of worker packing. (These are DB tenants — un
   seeded/ACTIVE scope. A module with no scope, with an unknown or closed scope, or a scoped module routed to
   `in-process` isolation is rejected at deploy/reconcile. The seed list is `protean.worker.db.scopes:
   [<seed scopes>]` in `application.yml`.
+<!-- GENERATOR: in the next bullet keep "MCP tools … `scope_destroy`" only with protean.mcp.enabled=true, and
+     ", and REST:" with the command block, the mcp.admin sentence and its markers only with protean.admin.enabled
+     true (with it false /platform/scopes answers 404); join what is left into one sentence. Step 8 refused MCP off
+     together with the admin API off, so one of the two is always there. -->
 - **Scope admin surface** — operators create scopes, deployers only select them. MCP tools `protean.scope_list` /
   `scope_get` / `scope_create` / `scope_open` / `scope_close` / `scope_detach` / `scope_destroy`, and REST:
 
@@ -264,11 +430,13 @@ of database provisioning **and** of worker packing. (These are DB tenants — un
   as a `<mod>-ddl.sql` artifact and apply it to the scope's database yourself.
 <!-- [/auto-provision ONLY] -->
 
-**Streaming and WebSocket.** A module may return an `SseEmitter` — nothing here restricts it to request/response,
-and `protean.module.request-timeout-ms` does not cut an async stream short. Prefer `isolation.mode=in-process` for
-it: under worker/container the reverse proxy relays the body without flushing, so small events can sit in the
-buffer, and never declare a verify probe on a streaming path (the probe has no read timeout and would hang the
-deploy). **WebSocket/STOMP cannot be a module route** — protean registers module endpoints as request mappings, and
+### Streaming and WebSocket
+
+A module may return an `SseEmitter` — nothing here restricts it to request/response, and
+`protean.module.request-timeout-ms` does not cut an async stream short. Prefer `isolation.mode=in-process` for it:
+under worker/container the reverse proxy relays the body without flushing, so small events can sit in the buffer,
+and never declare a verify probe on a streaming path (the probe has no read timeout and would hang the deploy).
+**WebSocket/STOMP cannot be a module route** — protean registers module endpoints as request mappings, and
 WebSocket handlers have no runtime-registration path; put a WS endpoint in this host app instead.
 
 <!-- [db_metadata_tools ONLY] Drop this block when that capability was not selected. -->
@@ -326,51 +494,56 @@ and H2 have no server-side read-only mode, so there the account is all that stop
 ### Module authoring rules
 
 <!-- [interface_spec_validator ONLY] Drop this block when that capability was not selected — with no
-     amoeba.define_interface there is no generated skeleton and nothing below applies. -->
+     amoeba.define_interface there is no generated skeleton and nothing below applies.
+     GENERATOR: the parts marked [MCP ONLY] inside, here and in "Changing a deployed module" further down, describe
+     amoeba.define_interface and the deploy wrapper, which are generated only with protean.mcp.enabled=true. With
+     MCP off delete each of them, with its markers, and keep the paragraph marked [MCP off ONLY]; with MCP on delete
+     that paragraph, with its markers. -->
+<!-- [MCP off ONLY] -->
+**With MCP off the interface classes are a library.** `amoeba.define_interface` and the deploy wrapper that seals
+a spec into each deploy are MCP tools, so they were not generated: the spec classes, the skeleton generator and
+the renderers are plain code this app does not call by itself. What still holds for a module deployed over REST is
+the rest of this section.
+<!-- [/MCP off ONLY] -->
+
+<!-- [MCP ONLY] -->
 **Declare the contract first, then write only what the server cannot derive.** Modules here are generated:
 `amoeba.define_interface` takes an `InterfaceSpec` and returns a full skeleton.
 
 | Server-owned — rewritten from the spec on every deploy | Author-owned |
 |---|---|
 | `<Base>Controller.java` | `<Base>Service.java` (or `<Base>ServiceImpl.java`) |
-| `<Base>Service.java` (the interface, when `service-interface: true`) | `mapper/<module>/<Base>Mapper.xml` — **the SQL** |
+| `<Base>Service.java` (the interface, when `service-interface: true`) | **the SQL** — `mapper/<module>/<Base>Mapper.xml` under MyBatis |
 | every request/response DTO + one `<Op>Row` per read operation | `<Base>ContractTest.java` |
-| **`<Base>Mapper.java`** · `<Base>MyBatisConfig.java` | |
 
 **Ask the server, do not trust this table.** Read `files[].serverOwned` from the `define_interface` response — it is
 the only authority, and it changes with `application.yml`. Do **not** trust a generated file's header either: a
 header once said "AUTHORED. Add methods freely" on a file that was already server-owned, and everything added to it
 was discarded. `SkeletonGeneratorTest#ownershipSplitIsAsDeclared` pins the split in code.
 
-**Read `replacedFiles` and `seededFiles` in the deploy response** — the only way to learn your work was thrown away.
-One of *your* files in `replacedFiles` means you got its **filename** wrong. `<Base>Service`/`ServiceImpl` in
-`seededFiles` means the throwing stub shipped: gate 3 rolls the deploy back if the spec has a probed `GET`
-operation (below), and otherwise the stub reaches `ACTIVE`.
+**Read `replacedFiles` and `seededFiles` in a successful deploy's answer** — the only way to learn your work was
+thrown away. One of *your* files in `replacedFiles` means you got its **filename** wrong. `<Base>Service`/
+`ServiceImpl` in `seededFiles` means the throwing stub shipped and reached `ACTIVE` — which happens only when the
+spec has no probed `GET` operation (below); with one, gate 3 rolls the deploy back and the answer is an error.
 
 > **★ A generated service stub throws `UnsupportedOperationException`, and deploying it untouched is SUPPOSED to
 > fail.** Gate 3 probes the declared `GET` routes right after install, the stub throws, and protean undeploys and
-> rolls the module back — naming the operation still stubbed. That is the policy working. Only `GET` operations
-> are probed, so an operation with any other method still deploys as a stub and throws on its first real call —
-> cover it in `<Base>ContractTest`.
+> rolls the module back. That is the policy working. The answer names only the probe — `promotion gate
+> verification failed: integration failed: GET /hello expected 200 actual 500` — and the server log names the
+> operation still stubbed (`hello: not implemented yet — write this method body`). Only `GET` operations are
+> probed, so an operation with any other method still deploys as a stub and throws on its first real call — cover
+> it in `<Base>ContractTest`.
+<!-- [/MCP ONLY] -->
 
-**The Mapper interface is server-owned, so you cannot add methods to it.** Two consequences that changed how real
-modules were written:
-
-- **Duplicate detection is a DB unique constraint**, not a pre-read: catch `DuplicateKeyException` → 409. That also
-  removes the race between checking and inserting. The unique key in your DDL is then **the only thing enforcing
-  it** — drop it and duplicates enter silently.
-- **Read-after-write goes through the existing search method plus an exact-match filter.** A `LIKE %CODE001%` also
-  matches `CODE0010`; without the filter you return the wrong row. Pin that boundary in the contract test.
-- A **list operation** gets a `count<Op>` method generated alongside it, because one method cannot return both the
-  rows and the total and you cannot add the second one yourself.
-
-**Gate 2 is a bytecode check — it cannot be worked around.** `@Schema` is required on `@Mapper` abstract methods
-and on `*Request`/`*Response`/`*Row` record components; `ResponseEntity`, `Map` and `Object` are rejected as return
-types; and an inner type must not END with those three suffixes (nested names like `Foo$Row` are checked too).
-
-**After deploying, check `desiredState: ACTIVE` AND `boundGeneration != null`.** With a null generation the state
-reads ACTIVE while no route is bound, so every endpoint 404s — and that 404 is the server's, not your module's,
-which makes it read like a client wiring problem.
+<!-- [review ONLY] GENERATOR: with protean.gate.review-enabled=false replace this paragraph with "**Gate 2 is off
+     in this sample** (`protean.gate.review-enabled: false`), so nothing checks a module against the interface
+     contract at deploy — no `@Operation` or `@Schema` requirement, no refused return types." -->
+**Gate 2 is a bytecode check — it cannot be worked around, whichever way a module is deployed.** Every request
+mapping needs `@io.swagger.v3.oas.annotations.Operation` (a Javadoc comment cannot be checked); `@Schema` is
+required on `@Mapper` abstract methods and on `*Request`/`*Response`/`*Row` record components; `ResponseEntity`,
+`Map` and `Object` are rejected as return types; and an inner type must not END with those three suffixes (nested
+names like `Foo$Row` are checked too).
+<!-- [/review ONLY] -->
 
 **Routes mount at the root, REST-style.** `GET /cars`, not `GET /api/car/cars`. A UI's `/api` prefix is the proxy's
 business, not the module's.
@@ -381,6 +554,7 @@ Compute the offset with `<bind name="offset" value="page * size"/>` — MySQL's 
 `${}` is an injection surface. Map records with an explicit `<constructor>`: automatic constructor mapping depends
 on whether `-parameters` was passed and fails quietly when it was not.
 
+<!-- [MCP ONLY] -->
 **Declared success statuses are realised.** A spec that says `201` or `204` gets `@ResponseStatus` on the generated
 handler, so REST conventions work and the gate-3 probe sees the same status the spec declared.
 
@@ -391,7 +565,66 @@ separately, so nothing is lost. A `GET` probe **does** run, and it substitutes t
 **that value must exist at deploy time**, so give the table a probe-only reserved row and name it in `example`.
 To probe a mutation deliberately, pass it yourself in `verification.integration` — a caller-supplied probe
 replaces the auto-generated one for the same method and path.
+<!-- [/MCP ONLY] -->
+<!-- [/interface_spec_validator ONLY] -->
 
+**Extend the base types this app provides.** In the MVC shape (Controller → Service → Mapper) the Service and the
+Mapper inherit from `src/main/java/{{PKG_PATH}}/support/`:
+
+```java
+public class OrdersService extends {{PKG}}.support.BaseService { ... }
+
+@Mapper
+public interface OrdersMapper extends {{PKG}}.support.BaseMapper { ... }
+```
+
+Both are empty. They exist so a cross-cutting concern can be added in one file later and reach every module,
+instead of requiring an edit to each module that was already deployed. The Controller extends nothing — its seam
+is `CommonInterceptor`, which already sees module routes.
+
+<!-- [data_access ONLY] GENERATOR: drop everything from here to [/data_access ONLY] when the project has no data
+     access — there is no host DataSource and no transaction to speak of. Inside it, drop the part marked
+     [interface_spec_validator ONLY] when that capability was not selected: it describes the generated skeleton. -->
+**`@Transactional` goes on the Service. Not the Mapper, not the Controller.** A MyBatis Mapper is a proxy
+generated by `MapperFactoryBean`, so the annotation there is not honoured — it looks like a boundary and is not
+one. On a Controller the transaction would wrap request parsing and response serialisation, holding the connection
+for the whole exchange.
+
+> **`@Transactional` is silently ignored until your module enables it.** A module runs in a child
+> `ApplicationContext`; `@EnableTransactionManagement` and Boot's transaction autoconfiguration ran in the *host*
+> context, and Spring's BeanPostProcessors are per-context — so the host's transaction advisor never proxies a
+> module bean. The method just runs, without a transaction and without an error.
+>
+> **Design so you do not need one: one use case = one write statement.** Needing several is itself a signal to
+> revisit the design, because the annotation that looks like it protects you does nothing.
+>
+> <!-- [interface_spec_validator ONLY] [MCP ONLY] Without that capability, or with protean.mcp.enabled=false (no
+>      skeleton is filled in at deploy then), replace the rest of this quote, through the end of the "Four
+>      workarounds" paragraph (the "Scope of the transaction" paragraph after it stays), with: "Two ways out, both
+>      the module's own doing: add `@EnableTransactionManagement` and a `PlatformTransactionManager` in the
+>      module's own `@Configuration`, or inject the host's `PlatformTransactionManager` and use a
+>      `TransactionTemplate`." With protean.gate.review-enabled=false drop "returning `Map` from the Mapper (gate 2
+>      rejects it)," from the workarounds and write "Three workarounds … all three failed". -->
+> The two escape hatches are **conditional on this project's configuration**, and over MCP the first one does not
+> exist — whether the skeleton is pinned (`amoeba.skeleton.spec-overrides-allowed: false`) or not:
+>
+> | Escape hatch | Available? |
+> |---|---|
+> | Your module adds `@EnableTransactionManagement` + a `PlatformTransactionManager` in its own `@Configuration` | **No** over MCP — every deploy fills `components` from the skeleton, so a `@Configuration` you submit is never registered |
+> | Inject the host's `PlatformTransactionManager` and use a `TransactionTemplate` | Yes **while `needsSharedBeans` is true** (it is, whenever the skeleton is MyBatis) |
+>
+> Four workarounds were tried on a real module and all four failed: submitting `<X>MyBatisConfig` (server-owned →
+> discarded), adding a differently-named `@Configuration` (not in `components` → not registered), returning `Map`
+> from the Mapper (gate 2 rejects it), and `dataAccess: none` with hand-wired MyBatis (`needsSharedBeans` false →
+> no host `DataSource`).
+>
+> Scope of the transaction once it works: in-process with this app's `DataSource` and transaction manager →
+> participates in the host transaction. In-process with a `DataSource` the module creates → independent. Under
+> `worker`/`container` isolation → a separate process, so always independent.
+<!-- [/data_access ONLY] -->
+
+<!-- [interface_spec_validator ONLY] [MCP ONLY] Drop this section unless both hold: the compatibility gate
+     and the deprecation headers live in the deploy wrapper, which needs MCP. -->
 ### Changing a deployed module: only add within a major version
 
 Screens that are already open were built against the deployed spec, so an update of a deployed module is compared
@@ -425,70 +658,7 @@ deprecated with a sunset; ship the screens that use the new one; remove the old 
 sunset passes this gate but is still an error in oasdiff (`response-required-property-removed`), and removing an
 *optional* response field that was never deprecated is refused here but passes oasdiff. When a consumer runs
 oasdiff, retire whole operations, or agree which rule wins.
-
-<!-- [/interface_spec_validator ONLY] -->
-
-**Extend the base types this app provides.** In the MVC shape (Controller → Service → Mapper) the Service and the
-Mapper inherit from `src/main/java/{{PKG_PATH}}/support/`:
-
-```java
-public class OrdersService extends {{PKG}}.support.BaseService { ... }
-
-@Mapper
-public interface OrdersMapper extends {{PKG}}.support.BaseMapper { ... }
-```
-
-Both are empty. They exist so a cross-cutting concern can be added in one file later and reach every module,
-instead of requiring an edit to each module that was already deployed. The Controller extends nothing — its seam
-is `CommonInterceptor`, which already sees module routes.
-
-<!-- [data_access ONLY] GENERATOR: drop everything from here to [/data_access ONLY] when the project has no data
-     access — there is no host DataSource and no transaction to speak of. Inside it, drop the part marked
-     [interface_spec_validator ONLY] when that capability was not selected: it describes the generated skeleton. -->
-**`@Transactional` goes on the Service. Not the Mapper, not the Controller.** A MyBatis Mapper is a proxy
-generated by `MapperFactoryBean`, so the annotation there is not honoured — it looks like a boundary and is not
-one. On a Controller the transaction would wrap request parsing and response serialisation, holding the connection
-for the whole exchange.
-
-> **`@Transactional` is silently ignored until your module enables it.** A module runs in a child
-> `ApplicationContext`; `@EnableTransactionManagement` and Boot's transaction autoconfiguration ran in the *host*
-> context, and Spring's BeanPostProcessors are per-context — so the host's transaction advisor never proxies a
-> module bean. The method just runs, without a transaction and without an error.
->
-> **Design so you do not need one: one use case = one write statement.** Needing several is itself a signal to
-> revisit the design, because the annotation that looks like it protects you does nothing.
->
-> <!-- [interface_spec_validator ONLY] Without that capability replace the rest of this quote, through the end of
->      the "Four workarounds" paragraph (the "Scope of the transaction" paragraph after it stays), with: "Two ways out, both the module's own doing: add `@EnableTransactionManagement`
->      and a `PlatformTransactionManager` in the module's own `@Configuration`, or inject the host's
->      `PlatformTransactionManager` and use a `TransactionTemplate`." -->
-> The two escape hatches are **conditional on this project's configuration**, and over MCP the first one does not
-> exist — whether the skeleton is pinned (`amoeba.skeleton.spec-overrides-allowed: false`) or not:
->
-> | Escape hatch | Available? |
-> |---|---|
-> | Your module adds `@EnableTransactionManagement` + a `PlatformTransactionManager` in its own `@Configuration` | **No** over MCP — every deploy fills `components` from the skeleton, so a `@Configuration` you submit is never registered |
-> | Inject the host's `PlatformTransactionManager` and use a `TransactionTemplate` | Yes **while `needsSharedBeans` is true** (it is, whenever the skeleton is MyBatis) |
->
-> Four workarounds were tried on a real module and all four failed: submitting `<X>MyBatisConfig` (server-owned →
-> discarded), adding a differently-named `@Configuration` (not in `components` → not registered), returning `Map`
-> from the Mapper (gate 2 rejects it), and `dataAccess: none` with hand-wired MyBatis (`needsSharedBeans` false →
-> no host `DataSource`).
->
-> Scope of the transaction once it works: in-process with this app's `DataSource` and transaction manager →
-> participates in the host transaction. In-process with a `DataSource` the module creates → independent. Under
-> `worker`/`container` isolation → a separate process, so always independent.
-<!-- [/data_access ONLY] -->
-
-<!-- GENERATOR: the sentence below is for protean.gate.tests-enabled=true (the default). With that gate off write
-     instead: "The tests gate is off in this sample (`protean.gate.tests-enabled: false`), so the bundled test is
-     not run at deploy. Then:" -->
-The bundled test runs as a **deploy gate**; it must pass for the module to reach `ACTIVE`. Then:
-
-```bash
-curl 'localhost:{{PORT}}/hello?name=protean'      # → hello PROTEAN
-curl localhost:{{PORT}}/platform/modules -H "Authorization: Bearer $TOKEN"          # deployment state
-```
+<!-- [/MCP ONLY] [/interface_spec_validator ONLY] -->
 
 <!-- [OPTIONAL secured MCP] Include this whole section only when protean.mcp.authorization.resource is set. -->
 ## Security
@@ -497,6 +667,9 @@ The MCP control plane (`/platform/**`) is a **remote code execution surface**: i
 sources. `SecurityConfig` puts an OAuth2 Resource Server in front of it, so every call needs a Bearer token
 carrying `mcp.read`, `mcp.write` or `mcp.admin`:
 
+<!-- GENERATOR: with protean.admin.enabled=false the module, config, shared-lib and scope paths answer 404 — keep
+     `/platform/runtimes` as the only example in the second row, and drop "modules, scopes, config, shared libs"
+     from the third. -->
 | Call | Scope `SecurityConfig` asks for |
 |---|---|
 | `/platform/mcp` (every MCP tool) | any of the three — what each tool may then do is decided below |

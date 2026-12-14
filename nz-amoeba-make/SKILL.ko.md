@@ -131,7 +131,9 @@
      검증하지 않는다. CA 가 있으면 운영자가 `VERIFY_CA` / `VERIFY_IDENTITY`(MySQL) 또는 `verify-full` 과
      `sslrootcert`(PostgreSQL)로 올려야 한다. `url_existing_no_tls` 면 README 가 연결이 암호화되지 않는다고
      말한다(PostgreSQL: 서버가 TLS 를 내주지 않는 한).
-   - `h2`(임베디드): `mem` 또는 `file` 을 묻는다 — 서버도 docker 도 없음. `src/main/resources/schema.sql` 을 쓴다.
+   - `h2`(임베디드): `mem` 또는 `file` 을 묻는다 — 서버도 docker 도 없음. `src/main/resources/schema.sql` 을 쓰고,
+     `file` 모드면 `spring.sql.init.mode: always` 도 쓴다 — Boot 는 메모리 데이터베이스에서만 스크립트를 스스로
+     돌리므로, 파일 데이터베이스는 테이블 없이 아무 말 없이 기동한다(실측. `db-vendors.yaml` h2).
    - other: 사용자가 드라이버 Maven 좌표, driver-class-name, JDBC URL, user 를 *입력* → datasource +
      드라이버 의존성만, compose 없음.
 
@@ -1118,7 +1120,7 @@ Docker 도 필요 없다. 그래서 실패는 기계 탓이 아니라 생성물 
   mode bit 다(9 단계).
 - **(6 단계 ≥ `container`) 컨테이너 경로**를 별도의 짧은 블록으로 출력한다:
   ```
-  cp .env.example .env          # 필수값을 채운다 — OAUTH_ISSUER_URI 는 기본값이 없다
+  cp .env.example .env          # <이 구성이 요구하는 값, 없으면: nothing is required here>
   docker compose up -d --build
   docker compose ps             # STATUS 가 (healthy) 가 될 때까지
   ```
@@ -1126,9 +1128,11 @@ Docker 도 필요 없다. 그래서 실패는 기계 탓이 아니라 생성물 
   `docker compose -f docker-compose.yml -f docker-compose.local-db.yml up -d --build`.
   docker 프로비저닝 DB 가 있으면 먼저 `docker compose -f docker-compose.db.yml up -d --wait` 를 한다(앱이 그
   네트워크에 붙는다).
-  `down` 은 모듈 스토어 볼륨을 남기고 `down -v` 는 배포된 모듈을 전부 폐기한다는 것을 말해 준다 — jdbc
-  module-store 는 예외다. 모듈이 데이터베이스에 있으므로 데이터베이스 compose 파일의 `down -v` 가 그것을 잃게
-  한다.
+  `cp` 주석에는 이 구성에서 `.env` 가 담아야 할 것(MCP OAuth: 기본값이 없는 `OAUTH_ISSUER_URI`, 서버 DB 비밀번호,
+  secret env)을 쓰고, 하나도 없으면 필요한 값이 없다고 쓴다. `down` 은 모듈 스토어 볼륨을 남기고 `down -v` 는
+  배포된 모듈을 전부 폐기한다는 것을 말해 준다 — jdbc module-store 는 예외다. 모듈이 데이터베이스에 있으므로
+  데이터베이스 compose 파일의 `down -v` 가, H2 file 이면 앱 자신의 `down -v`(h2-data 볼륨)가, H2 mem 이면 매
+  재시작이 그것을 잃게 하고, 기존 서버는 그대로 둔다.
 - **(6 단계 = `full`) CI 가 돌기 전에 사람이 해야 하는 일** — 검증이 아니라 설정이므로, 그대로 붙여넣는 명령이
   아니라 체크리스트로 출력한다: 러너 등록
   (`cd .github/runner && cp .env.example .env && docker compose up -d`); `docs/secrets.md` 의 Actions

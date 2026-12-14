@@ -14,7 +14,7 @@
 //   - isolation.mode=in-process / worker(embed) / container(embed): the host classpath is what the module sees, so
 //     this works as written.
 //   - worker.runtime=sidecar: the worker runs an EXTERNAL artifact and never sees this app's classes. This package
-//     has to be put on that worker's classpath — the README's sidecar paragraph says how — or every module that
+//     has to be put on that worker's classpath — a README generated for sidecar says how — or every module that
 //     extends it fails to compile at its first deploy.
 //
 // WHAT BELONGS HERE: helpers every service may call, protected template methods, shared logging or context

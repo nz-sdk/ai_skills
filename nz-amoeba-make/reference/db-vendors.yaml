@@ -73,10 +73,16 @@ vendors:
       file: "jdbc:h2:file:./data/{{DB}};MODE=LEGACY"                  # persisted under ./data
     username: sa
     password: ""
-    schema_template: templates/db/schema.h2.sql.template              # src/main/resources/schema.sql (Spring auto-runs for embedded DBs)
+    schema_template: templates/db/schema.h2.sql.template              # src/main/resources/schema.sql
+    # ★ Spring Boot runs schema.sql by itself only for an IN-MEMORY database (spring.sql.init.mode defaults to
+    #   `embedded`, and a jdbc:h2:file: URL does not count). Measured on Boot 3.5.16: in file mode the app starts
+    #   without the items table and says nothing. So file mode with a schema.sql also writes
+    #   `spring.sql.init.mode: always` — the script is CREATE TABLE IF NOT EXISTS, so running it at every start
+    #   is safe. No schema.sql (h2 only backing the jdbc module-store) → no such key.
     note: >-
-      H2 is bundled in-process — nothing to start. Spring Boot auto-runs src/main/resources/schema.sql for an
-      embedded datasource. Use mem for a throwaway demo, file to persist across restarts.
+      H2 is bundled in-process — nothing to start. src/main/resources/schema.sql runs at startup: by itself in
+      mem mode, with spring.sql.init.mode: always in file mode. Use mem for a throwaway demo, file to persist
+      across restarts.
 
   other:
     embedded: false
@@ -230,7 +236,8 @@ provision_admin:
 #       driver-class-name: <vendor.driver_class or typed>
 #       username: ${DB_USER:{{DB}}}
 #       password: <SEE BELOW — depends on the connection mode>
-# For H2: url from modes.<mem|file>, driver-class-name org.h2.Driver, username sa, password "".
+# For H2: url from modes.<mem|file>, driver-class-name org.h2.Driver, username sa, password "" — and in file mode
+# with a schema.sql, `spring.sql.init.mode: always` (spring.sql.init, beside spring.datasource; see h2 above).
 #
 # ★ THE PASSWORD FALLBACK IS DECIDED BY THE CONNECTION MODE. This is the ONE key whose shape is not the same for
 # every vendor, and getting it wrong COMMITS A REAL CREDENTIAL to the repository.

@@ -1,6 +1,7 @@
 # protean-{{NAME}}-sample — the app alone. A server database, if this project has one, is ALREADY RUNNING.
 #
 #   cp .env.example .env             # fill in every value this file guards with :? below
+#   GENERATOR: when nothing below is guarded with :?, write "nothing is required here" for that comment instead.
 #   docker compose up -d --build
 #   docker compose logs -f
 #   docker compose ps                # wait for STATUS to read (healthy)
@@ -84,8 +85,8 @@ services:
       #   sample also drop the OAUTH_ISSUER_URI sentence above.
       - "${SERVER_PORT:-{{PORT}}}:${SERVER_PORT:-{{PORT}}}"
       # Loopback only: nothing authenticates /platform/** in this sample — anyone who reaches the port can deploy
-      # and run code — so it is published on this machine's 127.0.0.1 alone, like the database's. Opening it to
-      # the network needs authentication first.
+      # and run code — so it is published on this machine's 127.0.0.1 alone. Opening it to the network needs
+      # authentication first.
       - "127.0.0.1:${SERVER_PORT:-{{PORT}}}:${SERVER_PORT:-{{PORT}}}"
 
     environment:

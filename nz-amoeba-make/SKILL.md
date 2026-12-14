@@ -127,7 +127,9 @@ Drive from `reference/db-vendors.yaml`:
      `sslmode=require` encrypts but does not verify the server's certificate, so with a CA available the operator
      should move to `VERIFY_CA` / `VERIFY_IDENTITY` (MySQL) or `verify-full` plus `sslrootcert` (PostgreSQL). With
      `url_existing_no_tls` the README says the connection is unencrypted (PostgreSQL: unless the server offers TLS).
-   - `h2` (embedded): ask `mem` or `file` — no server, no docker; write `src/main/resources/schema.sql`.
+   - `h2` (embedded): ask `mem` or `file` — no server, no docker; write `src/main/resources/schema.sql`, and in
+     `file` mode `spring.sql.init.mode: always` too — Boot runs the script by itself only for an in-memory
+     database, so a file database starts without its table and says nothing (measured; `db-vendors.yaml` h2).
    - other: user *types* driver Maven coordinate, driver-class-name, JDBC URL, user — datasource + driver
      dep only, no compose.
 
@@ -1139,7 +1141,7 @@ every command byte-for-byte** — a translated or "tidied" command is one the us
   `.gitattributes` cannot fix (step 9).
 - **(step 6 ≥ `container`) the container path**, printed as its own short block:
   ```
-  cp .env.example .env          # fill in the required values — OAUTH_ISSUER_URI has no default
+  cp .env.example .env          # <the values this configuration requires, or: nothing is required here>
   docker compose up -d --build
   docker compose ps             # wait for STATUS to read (healthy)
   ```
@@ -1147,9 +1149,11 @@ every command byte-for-byte** — a translated or "tidied" command is one the us
   `docker compose -f docker-compose.yml -f docker-compose.local-db.yml up -d --build`.
   With a docker provisioning DB, first `docker compose -f docker-compose.db.yml up -d --wait` (the app joins
   its network).
-  Say that `down` keeps the module-store volume and `down -v` discards every deployed module — except with the
-  jdbc module-store, where the modules are in the database and `down -v` on the database's compose file is
-  what loses them.
+  Name in the `cp` comment what `.env` must carry here (MCP OAuth: `OAUTH_ISSUER_URI`, which has no default;
+  a server DB's password; the secret envs) — with none of them, say nothing is required. Say that `down` keeps
+  the module-store volume and `down -v` discards every deployed module — except with the jdbc module-store,
+  where the modules are in the database: `down -v` on the database's compose file loses them, with an H2 file
+  the app's own `down -v` (its h2-data volume), with H2 mem every restart, and an existing server keeps them.
 - **(step 6 = `full`) what a human must do before CI can work** — this is setup, not verification, so print it
   as a checklist rather than as commands to paste blindly: register the runner
   (`cd .github/runner && cp .env.example .env && docker compose up -d`); add the Actions

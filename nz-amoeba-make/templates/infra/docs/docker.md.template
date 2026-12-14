@@ -79,8 +79,8 @@ docker compose logs -f
        container, kept in the `{{NAME_KEBAB}}-h2-data` volume.
      — in `mem` mode end it instead with "It is held in memory: every start of the container begins with an
      empty database."; with h2 only for the jdbc module-store (no schema.sql) write "protean creates its
-     module-store tables at startup" for the schema.sql clause. With either vendor the jdbc module-store
-     sentence above applies as well.
+     module-store tables at startup" for the schema.sql clause. For "other" and h2 alike, the
+     [jdbc module-store] entry at the top of this file still decides Teardown, Volumes and Troubleshooting.
      With NO spring.datasource at all (no data access, no jdbc module-store) delete the block and write nothing
      in its place — "an already-running database" would describe one that does not exist. With the docker
      PROVISIONING database write instead:
@@ -140,9 +140,12 @@ reclaiming nothing. Done in the build stage, the final image really is ~83MB sma
 
 ### The named-volume ownership trap
 
+<!-- [h2 file ONLY] GENERATOR: keep " and `/app/data` (the H2 file)" below only with an h2 DataSource in `file`
+     mode; without it write "the volume is" for "the volumes are". -->
 A named volume inherits the ownership of its mount point **as it exists in the image**. If the path is absent
 from the image, Docker creates it root-owned and the non-root process cannot write to it. That is why the
-Dockerfile does `mkdir -p /var/lib/protean/modules && chown` before declaring the volume.
+Dockerfile creates and chowns `/var/lib/protean/modules` and `/app/data` (the H2 file) before the volumes are
+mounted.
 
 ## Environment variables
 

@@ -72,14 +72,17 @@ elif have java; then
 fi
 [ -n "${JAVA_BIN}" ] || err "No Java found (JAVA_HOME unset and no java on PATH) — ./gradlew cannot start. Install a JDK: sudo apt-get install -y openjdk-21-jdk"
 [ -x "${JAVA_BIN}/javac" ] || err "A JRE (${JAVA_BIN}/java) is present but javac is missing. Protean compiles modules at runtime → install a JDK: sudo apt-get install -y openjdk-21-jdk"
-# The version comes from the line that starts with "javac " — with JAVA_TOOL_OPTIONS set, the JVM prints a
-# "Picked up …" line first. No grep (robust to GREP_OPTIONS/-n/--color): "javac 21.0.11" -> 21
-jv="$("${JAVA_BIN}/javac" -version 2>&1 | awk '$1 == "javac" { print $2; exit }' | cut -d. -f1)"
+# javac itself can fail to start (a bad JAVA_TOOL_OPTIONS, say) — say so here rather than let errexit end the
+# script without a word. The version comes from the line that starts with "javac " — with JAVA_TOOL_OPTIONS set,
+# the JVM prints a "Picked up …" line first. No grep (robust to GREP_OPTIONS/-n/--color): "javac 21.0.11" -> 21
+jout="$("${JAVA_BIN}/javac" -version 2>&1)" || err "${JAVA_BIN}/javac -version failed: $(printf '%s' "${jout}" | tr '\n' ' ')"
+jraw="$(printf '%s\n' "${jout}" | awk '$1 == "javac" { print $2; exit }')"
+jv="${jraw%%.*}"
 case "${jv}" in ''|*[!0-9]*) jv=0 ;; esac
 if [ "${jv}" -ge 21 ]; then
   echo "  JDK: javac ${jv} OK"
 else
-  warn "JDK 21 not found (javac reports ${jv}). The Gradle toolchain will download JDK 21 for build and run (needs network); or install it: sudo apt-get install -y openjdk-21-jdk"
+  warn "JDK 21 not found (javac reports ${jraw:-no version}). The Gradle toolchain will download JDK 21 for build and run (needs network); or install it: sudo apt-get install -y openjdk-21-jdk"
 fi
 
 # Gradle wrapper

@@ -846,10 +846,11 @@ Engine:
     surrounding spaces change; measured); a row in `docs/docker.md` and `docs/secrets.md`. `ci.yml` needs none of
     them: its smokes never deploy a module, and protean reads these values only then.
     `<<callback-envs>>` — one line per environment variable `amoeba.deploy-callback.headers` references
-    (`PRIVATE-TOKEN: ${GITLAB_TOKEN:}` names `GITLAB_TOKEN`), with no `:?` anywhere: the webhook fails open, so a
-    missing token has to show up as `callbackStatus`, not stop the container. compose `NAME: ${NAME:-}`,
-    `.env.example` an empty `NAME=`, `deploy.yml` the job `env:` line only (not required), a row in
-    `docs/docker.md` and `docs/secrets.md`.
+    (`PRIVATE-TOKEN: ${GITLAB_TOKEN:}` names `GITLAB_TOKEN`), with no `:?` anywhere: the webhook fails open, and a
+    missing token must not stop the container. Unset, the header goes out empty (measured: the call arrives and
+    `callbackStatus` reads `sent (HTTP 200)` when the endpoint takes it); an endpoint that refuses it shows up as
+    `callbackStatus`. compose `NAME: ${NAME:-}`, `.env.example` an empty `NAME=`, `deploy.yml` the job `env:` line
+    only (not required), a row in `docs/docker.md`, and at `full` one in `docs/secrets.md`'s Actions table.
     `[h2 file ONLY]` — with an h2 DataSource in `file` mode (data access, or the jdbc module-store's own) the
     file under `/app/data` gets a named volume: the mount and the volume in compose, `/app/data` in the
     Dockerfile's `mkdir` (a named volume takes its mount point's ownership from the image), a row in

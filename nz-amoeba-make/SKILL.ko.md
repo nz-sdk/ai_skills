@@ -840,9 +840,10 @@ infra 가 선택을 따르게 하는 셋:
     않고, protean 은 이 값들을 그때에만 읽는다.
     `<<callback-envs>>` — `amoeba.deploy-callback.headers` 가 참조하는 환경변수마다 한 줄씩
     (`PRIVATE-TOKEN: ${GITLAB_TOKEN:}` 이면 `GITLAB_TOKEN`), 어디에도 `:?` 를 붙이지 않는다: webhook 은 fail-open
-    이라 토큰이 없으면 컨테이너가 멈추는 대신 `callbackStatus` 로 드러나야 한다. compose 는 `NAME: ${NAME:-}`,
-    `.env.example` 은 빈 `NAME=`, `deploy.yml` 은 job `env:` 줄만(필수 아님), `docs/docker.md` 와
-    `docs/secrets.md` 에 행.
+    이고 토큰이 없다고 컨테이너가 멈춰서는 안 된다. 값이 없으면 헤더가 빈 값으로 나가고(실측: 요청이 도착하며
+    엔드포인트가 받으면 `callbackStatus` 는 `sent (HTTP 200)`), 엔드포인트가 그것을 거절하면 `callbackStatus` 로
+    드러난다. compose 는 `NAME: ${NAME:-}`, `.env.example` 은 빈 `NAME=`, `deploy.yml` 은 job `env:` 줄만(필수
+    아님), `docs/docker.md` 에 행, `full` 이면 `docs/secrets.md` 의 Actions 표에도 행.
     `[h2 file ONLY]` — h2 DataSource 가 `file` 모드면(데이터 접근이든 jdbc module-store 의 것이든) `/app/data` 아래
     파일에 named volume 을 준다: compose 의 마운트와 volume, Dockerfile `mkdir` 의 `/app/data`(named volume 은
     마운트 지점의 소유권을 이미지에서 물려받는다), `docs/docker.md` 「Volumes」의 행. 없으면 DB 가 컨테이너 자체

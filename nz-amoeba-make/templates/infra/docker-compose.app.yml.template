@@ -169,8 +169,8 @@ services:
       # <<secret-envs>>
 
       # The deploy webhook's header values (amoeba.deploy-callback.headers). NO :? guard on purpose: the webhook
-      # fails open, so a missing token shows up as `callbackStatus` in the deploy result instead of as a container
-      # that refuses to start.
+      # fails open, and a missing token must not stop the container. Unset, the header goes out empty; an endpoint
+      # that refuses it shows up as `callbackStatus` in the deploy result.
       # <<callback-envs>>
 
       # [db_query_tools ONLY] The query tools' dedicated read-only account. Empty = they use the app's own

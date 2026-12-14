@@ -163,7 +163,7 @@ mounted.
 <!-- <<secret-envs>> one row per secret env name of step 9 other than WORKER_DB_ADMIN_PASSWORD, e.g.
        | `BRIDGE_SECRET` | `protean.bridge.secret` (no fallback) | none | **Yes** |
      <<callback-envs>> one row per environment variable amoeba.deploy-callback.headers references, e.g.
-       | `GITLAB_TOKEN` | a deploy-webhook header (`amoeba.deploy-callback.headers`) | empty — the webhook call then fails and the deploy result's `callbackStatus` says so | No |
+       | `GITLAB_TOKEN` | a deploy-webhook header (`amoeba.deploy-callback.headers`) | empty — the header then goes out empty; an endpoint that refuses it shows in the deploy result's `callbackStatus` | No |
      No such name ⇒ delete this comment. -->
 | `DB_QUERY_URL` / `_USER` / `_PASSWORD` | `amoeba.db-query.datasource.*` — the query tools' own account `[db_query_tools ONLY]` | empty → the app's own `spring.datasource` account | No (recommended) |
 | `PROTEAN_MODULESTORE_DIR` | `protean.module-store.dir` | `/var/lib/protean/modules` | No |

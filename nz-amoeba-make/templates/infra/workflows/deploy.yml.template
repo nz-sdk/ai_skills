@@ -42,6 +42,7 @@ on:
           #   misleading: a `type: choice` option is SELECTABLE, so an operator picking it runs
           #   `docker compose -f docker-compose.yml -f docker-compose.local-db.yml` against a file that does not
           #   exist and the deploy fails at the compose step — on the production host, after CI went green.
+          #   Cut the input's description above to 'compose file combination. Leave as-is.' with it.
           - 'docker-compose.yml:docker-compose.local-db.yml'
 
   # `workflows:` must match ci.yml's `name:` CHARACTER FOR CHARACTER — otherwise the trigger silently never
@@ -108,10 +109,12 @@ jobs:
       COMPOSE_FILE: ${{ inputs.compose_files || 'docker-compose.yml' }}
       # ★ GENERATOR: filled at generation, same meaning as in ci.yml. SECURED_MCP = 'true' when
       #   protean.mcp.authorization.resource is set. DB_VENDOR = mysql | postgresql | h2 | other | none.
+      #   DB_EXTERNAL = 'true' when that database is an EXISTING server ({{HAS_DB_EXTERNAL}}), 'false' for docker.
       #   The .env step and the smoke branch on them, so a project without OAuth or without a server database
       #   is not asked for values it never reads.
       SECURED_MCP: '{{OAUTH}}'
       DB_VENDOR: '{{DB_VENDOR}}'
+      DB_EXTERNAL: '{{HAS_DB_EXTERNAL}}'
 
     steps:
       # ★ The label alone is not enough — anyone can attach a label to any runner in the GitHub UI, and a new
@@ -157,7 +160,8 @@ jobs:
           IMAGE_TAG=${{ github.sha }}
           EOF
           # Only the keys this configuration reads are written and required — the same set docker-compose.yml
-          # guards with :?. The DB_PORT fallback is the VENDOR's port ({{DB_PORT_DEFAULT}}), not always 3306.
+          # guards with :?. DB_PORT falls back to the VENDOR's port ({{DB_PORT_DEFAULT}}, not always 3306) only for a
+          # docker database; an existing server's port is in no committed file, so there it is required too.
           required=""
           if [ "$SECURED_MCP" = "true" ]; then
             cat >> .env <<EOF
@@ -167,9 +171,15 @@ jobs:
           fi
           case "$DB_VENDOR" in
             mysql|postgresql)
+              db_port='${{ vars.DB_PORT }}'
+              if [ "$DB_EXTERNAL" = "true" ]; then
+                required="$required DB_PORT"
+              else
+                db_port="${db_port:-{{DB_PORT_DEFAULT}}}"
+              fi
               cat >> .env <<EOF
           DB_HOST=${{ vars.DB_HOST }}
-          DB_PORT=${{ vars.DB_PORT || '{{DB_PORT_DEFAULT}}' }}
+          DB_PORT=$db_port
           DB_USER=${{ vars.DB_USER }}
           DB_PASSWORD=${{ secrets.DB_PASSWORD }}
           EOF
@@ -184,11 +194,48 @@ jobs:
               required="$required DB_USER DB_PASSWORD"
               ;;
           esac
+          # [OPTIONAL auto-provision] GENERATOR: keep the next five lines only when
+          #   protean.worker.db.auto-provision is true — docker-compose.yml guards both values with :?.
+          cat >> .env <<EOF
+          WORKER_DB_ADMIN_URL=${{ vars.WORKER_DB_ADMIN_URL }}
+          WORKER_DB_ADMIN_PASSWORD=${{ secrets.WORKER_DB_ADMIN_PASSWORD }}
+          EOF
+          required="$required WORKER_DB_ADMIN_URL WORKER_DB_ADMIN_PASSWORD"
+          # <<secret-envs>> GENERATOR: replace this comment with two lines per secret env name of step 9 other
+          #   than WORKER_DB_ADMIN_PASSWORD — an `echo` that appends NAME=<its Actions secret> to .env, and
+          #   `required="$required NAME"`. SKILL.md step 9 (deployment infra) has the exact lines. Each name is
+          #   written literally: Actions cannot index `secrets` by a shell variable. No such name ⇒ delete this.
           # Values are never echoed — only WHICH key is empty. compose's :? guards would catch this too, but
           # their message appears at container-creation time, so seeing it here reads better.
           for k in $required; do
             grep -q "^${k}=.\+$" .env || { echo "::error::${k} is empty. Check Settings ▸ Secrets and variables ▸ Actions (docs/ci-cd.md)"; exit 1; }
           done
+
+      # [OPTIONAL provision-db network] GENERATOR: keep this step only with a docker provisioning database
+      #   (docker-compose.db.yml) — the same condition as the external network in docker-compose.yml.
+      # ★ The app joins the provisioning database's compose network, which is EXTERNAL: nothing in this
+      #   workflow starts the database, and without it compose stops AFTER the build with
+      #   "network {{NAME_KEBAB}}-db_default declared as external, but could not be found". It is started once, by
+      #   hand, on this host, from a checkout of the repository — not from this workspace: docker-compose.db.yml
+      #   bind-mounts ./init, and the Docker daemon resolves that path on the host, where the runner's workspace
+      #   volume is not. docs/ci-cd.md, "Before the first deploy".
+      - name: Check the provisioning database is up
+        run: |
+          project={{NAME_KEBAB}}-db
+          if ! docker network inspect "${project}_default" >/dev/null 2>&1; then
+            echo "::error::the provisioning database is not running on this host (network ${project}_default not found). Start it once from a checkout of this repository, not the runner workspace: docker compose -f docker-compose.db.yml up -d --wait (docs/ci-cd.md, 'Before the first deploy')"
+            exit 1
+          fi
+          # Healthy, not just present: the app opens the admin connection (and a jdbc module-store) at startup.
+          for i in $(seq 1 30); do
+            if [ -n "$(docker ps -q --filter "label=com.docker.compose.project=${project}" --filter health=healthy)" ]; then
+              echo "provisioning database ok (${project})"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::network ${project}_default exists but no container of project ${project} turned healthy within 60s. Look at it on this host: docker compose -p ${project} ps"
+          exit 1
 
       - name: Deploy
         run: docker compose up -d --build

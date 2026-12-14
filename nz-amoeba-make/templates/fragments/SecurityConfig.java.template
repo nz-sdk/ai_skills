@@ -10,10 +10,24 @@
 // They are separate so service-plane auth can be added later without touching #1.
 //
 // WHY THE METHOD GATING IN CHAIN #1: protean calls ModuleActionAuthorizer from exactly one place (McpDispatcher),
-// which means the /platform/** admin REST controllers are a SECOND deploy path that never reaches that bean.
-// `POST /platform/modules` installs a module without passing any authorizer policy. So module-mutating admin REST
-// is raised to the admin scope here, in the filter chain — the only layer that sees it. Promotion gates still run
-// on every deploy path, but gates check code, not who asked.
+// which means the /platform/** admin REST controllers are a SECOND path to the same operations that never reaches
+// that bean. `POST /platform/modules` installs a module, `POST /platform/shared-libs` puts jars on the module PARENT
+// classloader, `PATCH /platform/config` changes protean at runtime, `POST /platform/scopes` creates a DB tenant —
+// none of them passes any authorizer policy. So EVERY admin REST write is raised to the admin scope here, in the
+// filter chain — the only layer that sees it. That is also where ExampleAuthorizer puts the config /
+// shared-lib / scope writes over MCP (CUSTOM → mcp.admin), so the two paths agree; module writes stay on mcp.write
+// only over MCP, where a per-action policy runs. Promotion gates still run on every deploy path, but gates check
+// code, not who asked.
+//
+// GENERATOR: [authorizer ONLY] wording. With the `authorizer` capability every ExampleAuthorizer in this file is
+//   the class you emitted (step 9's rename rule). Without it no per-action policy exists — protean's default
+//   lets any of the three scopes do every MCP action — so: replace the header sentence "That is also where …
+//   where a per-action policy runs." with "Over MCP no per-action policy is generated, so any of the three
+//   scopes may do every MCP action — see the README's Security section."; end the SCOPE constants' sentence
+//   after `scopes-supported`; rule (1) reads "coarse gate only — with no per-action policy generated, any of
+//   these scopes may do every MCP action"; in rule (3) "so it takes mcp.admin: the scope ExampleAuthorizer
+//   asks for … and above plain deploy rights for module writes." becomes "so it takes mcp.admin, above plain
+//   deploy rights for module writes." Delete this comment either way.
 //
 // WHY THE CONSTRUCTOR CHECK: only the UNSET case stops the app on its own — Boot's jwtDecoderByIssuerUri resolves
 // issuer-uri through the Environment during condition evaluation and rejects the unresolvable ${...} placeholder.
@@ -71,7 +85,7 @@ public class SecurityConfig {
 
     // Authorities as Spring renders bearer scopes: scope "mcp.read" -> authority "SCOPE_mcp.read".
     // Advertise the same names in protean.mcp.authorization.scopes-supported, and map them to actions in the
-    // ModuleActionAuthorizer bean (the `authorizer` capability's fragment, whatever the generator named it).
+    // ModuleActionAuthorizer bean, ExampleAuthorizer.
     // NOTE: these are OAUTH scopes — nothing to do with protean.worker.db.scopes (DB tenants).
     private static final String READ = "SCOPE_mcp.read";
     private static final String WRITE = "SCOPE_mcp.write";
@@ -140,23 +154,20 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.disable())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                // (1) MCP transport — coarse gate only; the ModuleActionAuthorizer bean decides per action.
+                // (1) MCP transport — coarse gate only; ExampleAuthorizer decides per action.
                 .requestMatchers("/platform/mcp", "/platform/mcp/**").hasAnyAuthority(READ, WRITE, ADMIN)
                 // (2) admin REST reads — /platform/modules, /platform/trace/*, /platform/runtimes, ...
                 .requestMatchers(HttpMethod.GET, "/platform/**").hasAnyAuthority(READ, WRITE)
-                // (3) MODULE-MUTATING admin REST — raised above plain deploy rights, because this path bypasses
-                // ModuleActionAuthorizer entirely (see the header). An agent holding mcp.write cannot reach it;
-                // an operator with mcp.admin still can. Declared before the general write rules below.
-                .requestMatchers(HttpMethod.POST, "/platform/modules", "/platform/modules/**").hasAuthority(ADMIN)
-                .requestMatchers(HttpMethod.PUT, "/platform/modules", "/platform/modules/**").hasAuthority(ADMIN)
-                .requestMatchers(HttpMethod.PATCH, "/platform/modules", "/platform/modules/**").hasAuthority(ADMIN)
-                .requestMatchers(HttpMethod.DELETE, "/platform/modules", "/platform/modules/**").hasAuthority(ADMIN)
-                // (4) remaining admin REST writes — config, shared libs, scopes.
-                .requestMatchers(HttpMethod.POST, "/platform/**").hasAuthority(WRITE)
-                .requestMatchers(HttpMethod.PUT, "/platform/**").hasAuthority(WRITE)
-                .requestMatchers(HttpMethod.PATCH, "/platform/**").hasAuthority(WRITE)
-                .requestMatchers(HttpMethod.DELETE, "/platform/**").hasAuthority(WRITE)
-                // (5) anything else that reached this chain still needs a valid token.
+                // (3) EVERY admin REST write — modules, config, shared libs, scopes. This path bypasses
+                // ModuleActionAuthorizer entirely (see the header), so it takes mcp.admin: the scope ExampleAuthorizer
+                // asks for config / shared-lib / scope writes over MCP, and above plain deploy rights for
+                // module writes. An agent holding mcp.write deploys through /platform/mcp instead; an operator with
+                // mcp.admin still reaches all of it. ResourceServerOnlyTest#everyAdminRestWriteNeedsTheAdminScope.
+                .requestMatchers(HttpMethod.POST, "/platform/**").hasAuthority(ADMIN)
+                .requestMatchers(HttpMethod.PUT, "/platform/**").hasAuthority(ADMIN)
+                .requestMatchers(HttpMethod.PATCH, "/platform/**").hasAuthority(ADMIN)
+                .requestMatchers(HttpMethod.DELETE, "/platform/**").hasAuthority(ADMIN)
+                // (4) anything else that reached this chain still needs a valid token.
                 .anyRequest().authenticated())
             // Missing/invalid token -> 401 + WWW-Authenticate: Bearer resource_metadata="...", emitted by the Resource
             // Server. One entry point covers both cases: the chain's default (no token) and the bearer filter's
@@ -192,9 +203,9 @@ public class SecurityConfig {
      * of the worker/container isolation modes. Its own guard ({@code BridgeAuthFilter}) loads only with
      * {@code protean.bridge.auth-enabled=true}, which defaults to false. Left to permitAll it lets ANYONE call any
      * method of any host bean (e.g. read a secret through {@code Environment}) — measured on a production server
-     * built from this template. In-process isolation has no worker, so nothing legitimate calls it.
+     * running this same chain. In-process isolation has no worker, so nothing legitimate calls it.
      *
-     * <p>[rpc-bridge] When workers DO call the host ({@code protean.worker.rpc-bridge=true}), delete the deny line
+     * <p>When workers DO call the host ({@code protean.worker.rpc-bridge=true}), delete the deny line
      * AND set {@code protean.bridge.auth-enabled=true} (auth-mode {@code hmac}) in the same change — the bridge must
      * never be reachable without its own auth.
      */
@@ -206,7 +217,7 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.disable())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                // protean's worker→host RPC bridge — see the Javadoc ([rpc-bridge] swaps this for bridge auth).
+                // protean's worker→host RPC bridge — see the Javadoc (rpc-bridge swaps this for bridge auth).
                 .requestMatchers("/__bridge/**").denyAll()
                 .anyRequest().permitAll());
 

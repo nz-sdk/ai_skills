@@ -5,8 +5,9 @@
 // mapping this interceptor is attached to. Under worker/container isolation the module's route is a ReverseProxy
 // handler on that same mapping, so it is covered there too.
 //
-// Compared with CommonFilter: this runs INSIDE the MVC layer, after Spring Security, so the Principal is
-// available and `handler` identifies the matched method — but requests rejected earlier (401, 404) never arrive.
+// Compared with CommonFilter: this runs INSIDE the MVC layer, after Spring Security when it is on the
+// classpath, so the Principal is available and `handler` identifies the matched method — but requests rejected
+// earlier (401, 404) never arrive.
 // Use the filter for "all traffic", this for "a handled request".
 //
 // preHandle MUST return true to continue. Returning false silently ends the request, which is a very easy way to

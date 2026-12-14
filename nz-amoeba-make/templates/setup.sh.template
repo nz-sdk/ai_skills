@@ -31,8 +31,9 @@ HAS_DB_DOCKER="{{HAS_DB_DOCKER}}"   # true | false — sample manages a DB via d
 # die with a BindException, with no database up at all.
 DB_COMPOSE_FILE="{{DB_COMPOSE_FILE}}"
 DB_PORT_DEFAULT="{{DB_PORT_DEFAULT}}" # the vendor's port (db-vendors.yaml default_port); empty when no server DB
-HAS_DB_EXTERNAL="{{HAS_DB_EXTERNAL}}" # true | false — data access against an ALREADY-RUNNING server (existing/other)
-DB_NAME="{{DB}}"                    # the schema hardcoded in application.yml's JDBC URL (empty when no data access)
+HAS_DB_EXTERNAL="{{HAS_DB_EXTERNAL}}" # true | false — the app's DataSource is an ALREADY-RUNNING server (existing/other)
+PROVISION_DB_EXTERNAL="{{PROVISION_DB_EXTERNAL}}" # true | false — auto-provision on an ALREADY-RUNNING mysql / postgresql server
+DB_NAME="{{DB}}"                    # the database in application.yml's JDBC URL; for a provisioning-only docker DB just the compose database (only the external-DB check reads this)
 ISOLATION="{{ISOLATION}}"          # in-process | worker | container
 WORKER_RUNTIME="{{WORKER_RUNTIME}}"          # embed | sidecar — protean.worker.runtime (embed for in-process)
 SIDECAR_JAR="{{SIDECAR_JAR}}"                # protean.worker.sidecar.jar   (empty when unset)
@@ -120,6 +121,12 @@ if [ "${HAS_DB_EXTERNAL}" = "true" ]; then
     warn "DB_HOST is unset, so the application.yml fallback 'localhost' applies. That is correct only if the
   database runs on this machine. Inside a container it means the container itself."
   fi
+  # Same for DB_PORT: its fallback is the VENDOR's port, which an existing server need not listen on — and a wrong
+  # port surfaces only as a connection refused at the first query. (A typed "other" URL carries its own port.)
+  if [ -z "${DB_PORT:-}" ] && [ -n "${DB_PORT_DEFAULT}" ]; then
+    warn "DB_PORT is unset, so the application.yml fallback ${DB_PORT_DEFAULT} (the vendor's default) applies. Set
+  it if your server listens on another port:  export DB_PORT=<port>"
+  fi
 
   # Reachability probe. A WARNING, not an error: a VPN or firewall rule may legitimately come up after this
   # script, and refusing to start the server for that would be wrong. bash's /dev/tcp needs no extra tooling.
@@ -130,8 +137,25 @@ if [ "${HAS_DB_EXTERNAL}" = "true" ]; then
   still start — Hikari connects lazily — and the failure will surface at the first query."
   fi
 
+  # GENERATOR: when this DataSource only backs the jdbc module-store (no data access), replace the next two lines
+  # with:  echo "  protean creates its module-store tables in '${DB_NAME}' at startup — nothing to apply by hand."
   # ★ NO TOOL RUNS DDL. Say it here, because the deploy-time failure is far from this point.
   echo "  Reminder: apply the schema to '${DB_NAME}' before the first module deploy (no tool runs DDL)."
+fi
+
+# The provisioning ADMIN connection on an already-running server (auto-provision, SKILL.md step 7 `existing`).
+# Like DB_HOST, application.yml's admin-url fallback says `localhost` because it has to be safe to publish — the
+# server's host and port live in no committed file. Nothing checks it at startup: protean opens the admin
+# connection at the first deploy into a scope, and again at every restart to bring the deployed modules back.
+# The password is checked with the other secrets below (SECRET_ENVS).
+if [ "${PROVISION_DB_EXTERNAL}" = "true" ]; then
+  if [ -z "${WORKER_DB_ADMIN_URL:-}" ]; then
+    warn "WORKER_DB_ADMIN_URL is unset, so the application.yml fallback (a localhost URL) applies. That is correct
+  only if the provisioning server runs on this machine. Set it:  export WORKER_DB_ADMIN_URL=<admin JDBC URL>"
+  else
+    echo "  WORKER_DB_ADMIN_URL: set"
+  fi
+  echo "  Reminder: a DBA runs db/provision-admin.sql once before the first deploy (it creates the admin account)."
 fi
 
 # Sidecar worker runtime — an EXTERNAL worker artifact replaces the embed runtime's bootJar explode. Protean
@@ -233,8 +257,8 @@ if [ "${HAS_DB_DOCKER}" = "true" ]; then
   [ -n "${DB_COMPOSE_FILE}" ] && [ -f "${DB_COMPOSE_FILE}" ] \
     || err "database compose file '${DB_COMPOSE_FILE}' not found — it is the file that holds only the database for this host-run path."
   log "Starting the database (docker compose -f ${DB_COMPOSE_FILE} up -d --wait)"
-  # This is the HOST-RUN path. The container path (docker-compose.yml + docker-compose.local-db.yml) publishes
-  # the same host port, so run one or the other, not both.
+  # This is the HOST-RUN path. A container path that brings its own database sidecar publishes the same host
+  # port, so run one or the other, not both.
   docker compose -f "${DB_COMPOSE_FILE}" up -d --wait
 fi
 

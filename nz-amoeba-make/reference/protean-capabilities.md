@@ -45,12 +45,12 @@ SPI `org.htcom.protean.isolation.IsolationStrategy`; global key `protean.isolati
 | Capability | Selection / key | What it does | Mech | Generation impact |
 |---|---|---|---|---|
 | **in-process** (default) | `isolation.mode=in-process` | Same JVM, dedicated ClassLoader + child context; direct shared-bean access; lowest cost (`InProcessIsolation`) | ⑤ | Minimal. **Required** for data-access / shared beans / library modules |
-| **worker** | `isolation.mode=worker` + `worker.runtime=embed\|sidecar` | Separate JVM via `ReverseProxy`; crash-isolated (502 on crash) (`WorkerProcessIsolation`) | ⑤③ | embed → `gradle bootJar`; sidecar → `worker.sidecar.{jar,image,shared-api}` |
-| **container** | `isolation.mode=container` | One hardened Docker container per module (cgroup / read-only rootfs / cap-drop / seccomp); strongest. No pool, **no RPC bridge** (`ContainerWorkerIsolation`) | ⑤ | Docker daemon + `gradle bootJar` + `worker.container.*` |
+| **worker** | `isolation.mode=worker` + `worker.runtime=embed\|sidecar` | Separate JVM via `ReverseProxy`; crash-isolated (502 on crash) (`WorkerProcessIsolation`) | ⑤③ | embed → nothing extra (workers start from this app's `java.class.path`); sidecar → `worker.sidecar.{jar,image,shared-api}` |
+| **container** | `isolation.mode=container` | One hardened Docker container per module (cgroup / read-only rootfs / cap-drop / seccomp); strongest. No pool, **no RPC bridge** (`ContainerWorkerIsolation`) | ⑤ | Docker daemon + (embed) `gradle bootJar` with the `boot` classifier + `worker.container.*` |
 | custom strategy | `IsolationStrategy` bean with unique `mode()` | User-defined execution mode | ① | advanced |
 
 Worker runtime sub-SPI `WorkerRuntimeProvider` (`protean.worker.runtime`): `embed` (default, `matchIfMissing`) vs
-`sidecar`. `worker.*` knobs: `modules-per-worker`(4), `min-warm`(0), `auto-restart`(false), `shutdown-grace-ms`(5000),
+`sidecar`. `worker.*` knobs: `modules-per-worker`(128), `min-warm`(0), `auto-restart`(false), `shutdown-grace-ms`(5000),
 `rpc-bridge`(false).
 
 > **Reserved profile caveat:** `worker` is a reserved Spring profile. A worker demo profile must be named
@@ -75,7 +75,8 @@ The MCP adapter is an **RCE surface** (it compiles and hot-loads submitted sourc
 | **override built-in tool** | same-name `McpTool` bean, or `McpDispatcher.registerTool()` | Replace one of the 21 built-ins (e.g. wrap `protean.module_metrics`). Delegate to keep real behavior | ①④ |
 
 `McpTool` collection: `McpDispatcher` builds `Map<name, McpTool>` (last-write-wins → same name replaces). Every
-call routes through `ModuleActionAuthorizer`; validated by `SchemaValidator` when `strict-schema=true`.
+`tools/call` routes through `ModuleActionAuthorizer` (`tools/list` does not — it answers with no caller at all,
+measured on 0.0.2); validated by `SchemaValidator` when `strict-schema=true`.
 
 ### Built-in MCP tools (override targets) — 21
 
@@ -167,7 +168,7 @@ app**, which is ordinary Spring and outside what a module can hot-deploy.
 |---|---|---|---|---|
 | **data-access module** | child-context parent-first DI | A deployed `gen.*` controller `@Autowired`s host beans (`JdbcTemplate`, `DataSource`, services) | ⑧ | **in-process only** |
 | module unload hook | `org.htcom.protean.module.ModuleUnloadCallback` | `onUnload(moduleId)` before child close | ⑧ | in-process |
-| DB dialect | `org.htcom.protean.db.DbDialect` (keyed by `id()`) | Per-vendor **scope** provisioning: `createScope`/`detachScope`(data-safe, login-only)/`destroyScope`(irreversible)/`dropScope`/`scopedUrl`. Built-ins: mysql, postgres | ① | `worker.db.auto-provision=true` + `worker.db.dialect` + admin creds |
+| DB dialect | `org.htcom.protean.db.DbDialect` (keyed by `id()`) | Per-vendor **scope** provisioning: `createScope`/`detachScope`(data-safe, login-only)/`destroyScope`(irreversible)/`dropScope`/`scopedUrl`. Built-ins: mysql, postgresql | ① | `worker.db.auto-provision=true` + `worker.db.dialect` + admin creds |
 | scope admin | `protean.scope_*` MCP tools + `/platform/scopes` REST | Scope lifecycle (list/get/create/open/close/detach/destroy). MCP tools always listed (gated at call time); destroy needs `allow-destroy` + `confirm=<name>`. Not code — a runtime surface | ⑤ | `worker.db.auto-provision=true` |
 | authorization policy | `org.htcom.protean.mcp.ModuleActionAuthorizer` | Per-call choke point over `ModuleAction{READ,DEPLOY,UPDATE,DELETE,APPROVE,DEBUG,CUSTOM}`. Default `PermissiveModuleActionAuthorizer` allows all | ② | identity is consumer's Spring Security |
 | worker runtime | `org.htcom.protean.isolation.WorkerRuntimeProvider` | Supplies worker JVM/container launch prefix (embed/sidecar/custom) | ①③ | worker/container mode |
@@ -210,7 +211,7 @@ On each selection the skill auto-includes companions, asks follow-ups, or inject
 | Selected capability | Requires (auto) | Rationale |
 |---|---|---|
 | custom / override MCP tool | `mcp.enabled=true` | MCP config absent otherwise → tool never collected |
-| `interface_spec_validator` | nothing (core is JDK + Jackson annotations only); its example MCP tool member is gated by `mcp.enabled=true` | Consumer code, not a protean SPI. Emitted as a fragment BUNDLE into `{{PKG}}.interfacedef` — members reference each other, so they are not renamed. See "Checking a declared interface" |
+| `interface_spec_validator` | the `swagger_annotations` module-classpath entry (forced on — the generated DTOs carry `@Schema`); the core itself is JDK + Jackson annotations only, and its example MCP tool member is gated by `mcp.enabled=true` | Consumer code, not a protean SPI. Emitted as a fragment BUNDLE into `{{PKG}}.interfacedef` — members reference each other, so they are not renamed. See "Checking a declared interface" |
 | `db_metadata_tools` | `mcp.enabled=true` + `data_access` (the host `DataSource` and `spring-boot-starter-jdbc`) | Consumer code, not a protean SPI — protean has no schema-lookup tool, so without it the only read path is deploying a throwaway module. Bundle into `{{PKG}}.db`: `amoeba.list_tables` / `amoeba.describe_table` read JDBC `DatabaseMetaData` — the current database by default, another one the DB account can see with `database`/`schema` (system namespaces refused, per vendor) — take no SQL, return no rows. Vendor-generic (MySQL, MariaDB, PostgreSQL, H2, Oracle, SQL Server — detected from the connection). Both override `action()`→`READ`; left at `CUSTOM` they would demand `mcp.admin` |
 | `db_query_tools` | `db_metadata_tools` + `authorizer` (both step-5 capabilities — selecting this turns them on) | Consumer code. Bundle into `{{PKG}}.db.query`: `amoeba.explain_query` (estimated plan, never executed) / `amoeba.select_query` (capped rows). Both override `action()`→`UPDATE` = `mcp.write` — they take SQL, and even a MySQL plan can reveal a row. `SqlGuard` is a safety layer; the read-only transaction, the unconditional rollback and an optional dedicated account (`amoeba.db-query.datasource.*`, a private pool — never a `DataSource` bean) are what hold |
 | `mcp.debug.enabled` | `mcp.enabled=true` (+ idle-timeout 30m default) | debug is a sub-gate of the MCP surface |
@@ -291,8 +292,9 @@ Common non-axis toggles: `admin.enabled`(true, `/platform/*` REST), `trace.enabl
 
 ## Jar consumption (build.gradle shape)
 
-- `repositories { mavenLocal(); mavenCentral() }` — mavenLocal resolves the locally-published SNAPSHOT;
-  mavenCentral once a release exists.
+- `repositories { mavenCentral(); mavenLocal { content { includeGroup '<group>' } } }` — Central first, so a
+  stale `~/.m2` copy cannot shadow a release; mavenLocal is limited to the protean group and exists for a
+  locally-published SNAPSHOT only (`build.gradle.template`).
 - `implementation 'org.htcom:protean:<version>'` + `spring-boot-starter-web` + (data-access) `-jdbc` + a JDBC
   driver (`runtimeOnly`, host-bundled — modules are source-only) + (strict-schema) networknt validator.
 - JDK 21 toolchain pinned for `run` (runtime `javac`).

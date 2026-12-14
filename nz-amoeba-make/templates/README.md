@@ -28,6 +28,8 @@ fills from the option/vendor specs.
 
 - `build.gradle.template` · `settings.gradle.template` · `Application.java.template` — core project.
 - `application.yml.template` — **minimal base**; the engine injects the selected `protean.*` keys + datasource.
+- `application-worker.yml.template` — the `worker` profile: switches Spring Security's auto-configuration off inside
+  protean's worker JVMs. Written only with MCP OAuth (the security starter) + `worker`/`container` isolation.
 - `README.md.template` — the generated sample's README. `gitignore.template` → write as `.gitignore`.
 - `setup.sh.template` — the final artifact: a Linux/Ubuntu install-and-run script (preflight env/prereq checks →
   DB up → server run) generated as `setup.sh` (chmod +x). Placeholders `{{IS_SNAPSHOT}}`, `{{HAS_DB_DOCKER}}`,
@@ -39,6 +41,9 @@ fills from the option/vendor specs.
     module-store gets no items init (Protean creates its own store tables).
   - `init.provision-admin.{mysql,postgres}.sql.template` → `init/00-provision-admin.sql`, only when
     `worker.db.auto-provision=true` on a docker-managed DB (creates the admin account that provisions scopes).
+  - `provision-admin.existing.sql.template` → `db/provision-admin.sql`, only when `worker.db.auto-provision=true`
+    on an existing mysql / postgresql server: the vendor's admin statements from `db-vendors.yaml`, which a DBA
+    runs once (the admin password stays a placeholder).
   - `schema.h2.sql.template` → `src/main/resources/schema.sql` for embedded H2 (no server/docker).
   - (existing-server / "other" vendor → datasource only, no compose.)
 - `support/*.java.template` — the common-support package, **always generated** into
@@ -61,8 +66,12 @@ fills from the option/vendor specs.
   `docker-compose.app.yml.template` → `docker-compose.yml`, `workflows/*` → `.github/workflows/*`,
   `runner/*` → `.github/runner/*`, `docs/*.md.template` → `docs/*.md`.
   - `docker-compose.local-db.{mysql,postgres}.yml.template` → `docker-compose.local-db.yml`, an **overlay**
-    that patches `depends_on` + `DB_HOST` onto the app service. It REPLACES `db/docker-compose.*` at this
-    level, because `docker-compose.yml` then belongs to the app. Never emit both under that name.
+    that patches `depends_on` + `DB_HOST` onto the app service, for the CONTAINER path. At this level
+    `docker-compose.yml` belongs to the app, so `db/docker-compose.*` is written as `docker-compose.db.yml`
+    (what `setup.sh` starts for the host-run path). Never emit the app and a database under the same name.
+    Not written for a provisioning-only database: there the app joins `docker-compose.db.yml`'s network.
+  - `docs/secrets.md` is emitted from `container` up; `docs/ci-cd.md` from `container + CI`; `deploy.yml` and
+    `runner/*` at `full` only. Each document says in its first comment what to prune below `full`.
   - Extra placeholders here: `{{NAME_KEBAB}}` (`{{NAME}}` with `_`→`-`; names containers, volumes and the
     compose project) and `{{REPO_URL}}` (`full` only).
   - ⚠ `{{...}}` is not always a placeholder: `workflows/ci.yml.template` contains

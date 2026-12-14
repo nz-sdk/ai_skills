@@ -7,7 +7,8 @@
 //   (1) the Authorization Server library returning to the classpath,
 //   (2) a local JwtDecoder bean appearing, which switches verification to an in-process key,
 //   (3) a form login reappearing, which makes the service chain stateful again,
-//   (4) /platform/** falling open,
+//   (4) /platform/** falling open — or an admin REST write admitting less than mcp.admin (that path never reaches
+//       the ModuleActionAuthorizer bean),
 //   (5) the discovery document breaking — this is how an MCP client FINDS the Authorization Server, and it is
 //       the contract most easily broken without anything else failing. Pinned at BOTH addresses (root and
 //       path-appended) and through the 401's resource_metadata, because a strict client (VS Code) uses only the
@@ -23,6 +24,7 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -32,15 +34,20 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@AutoConfigureMockMvc
 class ResourceServerOnlyTest {
 
     static final String ISSUER = "https://example-idp.invalid/realms/x";
@@ -69,6 +76,11 @@ class ResourceServerOnlyTest {
 
     @Autowired
     ApplicationContext context;
+
+    // Drives /platform/** through the real security chain with a token of a chosen scope (jwt() skips decoding,
+    // so the issuer stays unreachable). TestRestTemplate above cannot: no token it could send would verify.
+    @Autowired
+    MockMvc mvc;
 
     @Test
     void authorizationServerLibraryIsNotOnTheClasspath() {
@@ -224,6 +236,58 @@ class ResourceServerOnlyTest {
 
         assertEquals(401, res.getStatusCode().value(),
                 "the control plane must still require a Bearer token: " + res.getBody());
+    }
+
+    @Test
+    void everyAdminRestWriteNeedsTheAdminScope() throws Exception {
+        // The admin REST controllers never reach ModuleActionAuthorizer — protean calls it from McpDispatcher only —
+        // so SecurityConfig's method rules are their only gate. Over MCP the config / shared-lib / scope writes are
+        // CUSTOM, which ExampleAuthorizer puts behind mcp.admin, and module writes pass a per-action policy;
+        // REST has neither, so it must not be the cheaper way in. An mcp.write token deploying a shared lib here
+        // would put jars on the module PARENT classloader.
+        // GENERATOR: ExampleAuthorizer is the class you emitted (step 9's rename rule). Without the `authorizer`
+        //   capability replace the sentence "Over MCP the config … the cheaper way in." with "No per-action
+        //   policy is generated for MCP here; keeping every REST write on mcp.admin leaves config, shared libs and
+        //   scopes with operators, and stays right when one is added." Delete this comment either way.
+        //
+        // Every non-GET admin REST endpoint of protean 0.0.2. mcp.read and mcp.write must be refused by the chain
+        // (403, before any controller runs). mcp.admin must get past it: whatever protean then answers is not 401 or
+        // 403 — the ids and bodies are unusable on purpose, so nothing is created.
+        String[][] writes = {
+                { "POST", "/platform/modules" },
+                { "PUT", "/platform/modules/no-such-module" },
+                { "PATCH", "/platform/modules/no-such-module" },
+                { "DELETE", "/platform/modules/no-such-module" },
+                { "POST", "/platform/modules/no-such-module/approve" },
+                { "PATCH", "/platform/config" },
+                { "POST", "/platform/shared-libs" },
+                { "DELETE", "/platform/shared-libs/no-such-lib" },
+                { "POST", "/platform/scopes" },
+                { "POST", "/platform/scopes/no_such_scope/close" },
+        };
+        for (String[] write : writes) {
+            String call = write[0] + " " + write[1];
+            for (String scope : new String[] { "mcp.read", "mcp.write" }) {
+                assertEquals(403, status(write, scope), call + " must refuse a token carrying only " + scope);
+            }
+            int admin = status(write, "mcp.admin");
+            assertTrue(admin != 401 && admin != 403, call + " must admit mcp.admin, got " + admin);
+        }
+    }
+
+    /** The status {@code write} answers to a token carrying only {@code scope}; 500 when protean's handler threw. */
+    private int status(String[] write, String scope) throws Exception {
+        try {
+            return this.mvc.perform(request(HttpMethod.valueOf(write[0]), write[1])
+                            .with(jwt().authorities(new SimpleGrantedAuthority("SCOPE_" + scope)))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{}"))
+                    .andReturn().getResponse().getStatus();
+        } catch (jakarta.servlet.ServletException handlerThrew) {
+            // MockMvc rethrows what no handler resolved. It can only come from protean's controller, i.e. after the
+            // security chain let the call through.
+            return 500;
+        }
     }
 
     @Test

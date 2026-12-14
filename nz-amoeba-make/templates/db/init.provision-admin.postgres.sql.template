@@ -1,11 +1,18 @@
 -- [worker.db.auto-provision + PostgreSQL docker] Creates the provisioning ADMIN role application.yml expects
--- (protean.worker.db.admin-username / admin-password). Auto-provision carves a per-module schema+role at deploy
--- via this account, so it needs CREATEDB/CREATEROLE. Runs on first boot of a fresh data volume.
--- Name this so it sorts BEFORE any data init (e.g. 00-provision-admin.sql). Live-demo credentials — not for prod.
+-- (protean.worker.db.admin-username / admin-password). Auto-provision carves a per-scope SCHEMA + role at deploy
+-- via this account, inside the database this script runs in ({{DB}} — the one protean.worker.db.admin-url names).
+-- Runs on first boot of a fresh data volume, and its file name (00-…) sorts it before any data init.
+-- Live-demo credentials — not for prod.
+--
+-- ★ BOTH STATEMENTS ARE NEEDED. CREATEROLE lets it create each scope's role; CREATE ON DATABASE lets it create
+-- each scope's schema. Without the GRANT the very first provisioning statement (CREATE SCHEMA) fails with
+-- "permission denied for database" (measured on PostgreSQL 16). CREATEDB is deliberately absent — protean never
+-- creates a database on PostgreSQL. Keep this identical to `provision_admin.postgresql.statements`.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{{ADMIN_USER}}') THEN
-    CREATE ROLE "{{ADMIN_USER}}" LOGIN PASSWORD '{{ADMIN_PW}}' CREATEDB CREATEROLE;
+    CREATE ROLE "{{ADMIN_USER}}" LOGIN PASSWORD '{{ADMIN_PW}}' CREATEROLE;
   END IF;
 END
 $$;
+GRANT CREATE ON DATABASE "{{DB}}" TO "{{ADMIN_USER}}";

@@ -1,6 +1,7 @@
-# Minimal base. The skill's generation engine INJECTS the selected protean.* keys (from protean-options.yaml)
-# and, for data access, the spring.datasource block (from db-vendors.yaml). Unset keys keep their library
-# default; leave the most relevant ones as commented edit-points. See reference/protean-capabilities.md + guide 03.
+# GENERATOR (this paragraph, down to the empty `#` line, is for you — delete it from the generated file): minimal base. INJECT the selected
+# protean.* keys (protean-options.yaml) and, for data access or a jdbc module-store, the spring.datasource block
+# (db-vendors.yaml). Unset keys keep their library default. Also delete every `<<…>>` marker comment below once
+# it is filled or does not apply, so the generated file names no file that is not in the project.
 #
 # SECURITY: protean.mcp is an RCE surface (it compiles and hot-loads submitted sources). Enabling it with no auth
 # is a LOCAL demo only; production needs Bearer/OAuth (Spring Security) + a ModuleActionAuthorizer policy.
@@ -22,15 +23,17 @@ spring:
   # written explanation reaches the caller as a bare {"status":404,"error":"Not Found"} — the text is dropped and
   # nothing logs that it was.
   #
-  # A module cannot fix this from its own side: under the interface_spec_validator flow its controller is GENERATED
-  # (an @ExceptionHandler there is discarded on the next deploy), and a @RestControllerAdvice in the module is never
-  # collected because the module lives in a CHILD ApplicationContext.
+  # A module cannot fix this from its own side: a @RestControllerAdvice in the module is never collected, because
+  # the module lives in a CHILD ApplicationContext.
+  # GENERATOR: keep the next sentence only when interface_spec_validator was selected; delete this note either way.
+  # Nor can its controller: a module authored from an interface (amoeba.define_interface) gets a GENERATED
+  # controller, so an @ExceptionHandler there is discarded on the next deploy.
   #
   # Trade-off: error responses become application/problem+json (RFC 9457) app-wide, with the text under `detail`.
   mvc:
     problemdetails:
       enabled: true
-  # <<datasource>>  — engine injects spring.datasource here when data access is selected (see db-vendors.yaml)
+  # <<datasource>>  — engine injects spring.datasource here for data access or a jdbc module-store (db-vendors.yaml)
   #
   # <<jwt-issuer>>  — engine injects spring.security.oauth2.resourceserver.jwt.issuer-uri here when
   # protean.mcp.authorization.resource is set (its requires_when). NO DEFAULT on that placeholder on purpose:
@@ -49,12 +52,28 @@ protean:
   isolation:
     mode: in-process              # in-process | worker | container (data-access/shared-beans need in-process)
   module-store:
+    # GENERATOR: keep this line for the filesystem backend (it is a value the user did not choose — list it in the
+    # step 8 echo); with backend=jdbc write `backend: jdbc` instead and drop `dir`.
     dir: ${java.io.tmpdir}/protean-{{NAME}}-sample   # durable store; restored via reconcile on restart
   bridge:
     # ★ ALWAYS ON, whatever was selected. protean registers POST /__bridge/invoke (a reflective call into any
     #   host bean) on every non-worker host, and its guard loads only with this key (library default: false).
     #   Leave the secret unset: protean generates one per JVM for its own workers, so nothing else can call it.
     auth-enabled: true
+  # GENERATOR: with protean.isolation.mode worker or container, write the `admin-auth` block below, uncommented and
+  # with its ★ comment, under the `worker:` key the selection writes (one `worker:` mapping — never a second); with
+  # in-process isolation delete this block. SKILL.md step 8, "worker control calls are signed". Drop the ★
+  # comment's last sentence (application-worker.yml …) when that file is not written.
+  # worker:
+  #   admin-auth:
+  #     # ★ ALWAYS ON with worker/container isolation, never asked (library default: false). A worker listens on
+  #     #   every interface, and its /__admin/deploy compiles and loads what it is sent. With this on, protean
+  #     #   generates a secret per run, hands it to each worker, and the worker rejects every unsigned /__admin call
+  #     #   except the health probe with 401. application-worker.yml, which switches Spring Security off inside
+  #     #   workers, relies on it.
+  #     enabled: true
+  # GENERATOR: when a real `mcp:` key is written above (protean.mcp.enabled, …) put `authorization:` under THAT
+  # key or delete this commented block — uncommented as it stands it would be a second `mcp:` mapping.
   # mcp:
   #   authorization:
   #     # The identifier MCP clients discover and then CALL, so it must be the EXTERNALLY visible address — hence

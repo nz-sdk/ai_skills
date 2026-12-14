@@ -62,9 +62,9 @@ admin account `{{ADMIN_USER}}` that `application.yml` names under `protean.worke
 
 <!-- [OPTIONAL secret envs] GENERATOR: keep the paragraph below only when {{SECRET_ENVS}} is non-empty, naming
      every name in it; otherwise delete it, with this comment. -->
-Export `<SECRET_ENVS names>` first. `application.yml` reads each with no fallback, and an unset one is not an
+Export `<SECRET_ENVS names>` first. There is no fallback in `application.yml`, and an unset variable is not an
 error at startup: Spring passes the literal `${…}` on as the secret, which fails only where it is first used.
-`./setup.sh` names the missing ones before it starts the server.
+`./setup.sh` names any missing variable before it starts the server.
 <!-- [/OPTIONAL secret envs] -->
 
 <!-- [existing provisioning server] GENERATOR: keep the part below only for auto-provision on an EXISTING mysql /
@@ -650,9 +650,10 @@ If the next log still says `30000ms`, set `MCP_TIMEOUT` as a user environment va
 <!-- GENERATOR: list what you actually wrote. The lines marked (…) are conditional — delete the ones that do not
      apply, fix the docker-compose.yml comment (the DATABASE at infra `none`, the APP at `container` or above,
      where the database file is docker-compose.db.yml), and add the fragments, bundles and infra files of this
-     selection. Delete this comment. -->
+     selection. The root line is the project folder itself, not where it was generated: the folder may become its
+     own repository. Delete this comment. -->
 ```
-prototype/{{NAME}}/
+{{NAME}}/
 ├── build.gradle          # mavenCentral + mavenLocal, {{COORD}}:{{VERSION}}, spring web (+ selected extras)
 ├── settings.gradle       # standalone build + the JDK 21 toolchain resolver
 ├── setup.sh              # preflight checks, then database (if any) + server

@@ -17,8 +17,9 @@
          workflow_dispatch ──► CI
      Without a docker provisioning database [OPTIONAL provision-db network]: delete the sub-section "Before the
      first deploy — start the provisioning database" (it carries the marker too).
-     Without MCP OAuth [OPTIONAL secured MCP]: in "Reproducing CI locally" delete the three lines after
-     `docker compose up -d --build` (the discovery curl and the two-line POST that expects 401), and replace
+     Without MCP OAuth [OPTIONAL secured MCP]: delete the paragraph "It also makes the smoke test mean more…"
+     (nothing is advertised, and that smoke is skipped); in "Reproducing CI locally" delete the three lines after
+     `docker compose up -d --build` (the discovery curl and the two-line POST that expects 401); and replace
      the "`image` — four smokes" section — everything from its heading down to, not including,
      "### Switching to a registry" — with:
        ## `image` — two smokes

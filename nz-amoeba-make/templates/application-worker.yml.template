@@ -12,15 +12,18 @@
 # profile protean reserves for its workers.
 #
 # ★ WHY THIS FILE EXISTS. A worker starts from protean's own launcher (ProteanWorkerLauncher → ProteanApplication:
-#   @EnableAutoConfiguration, no component scan) on THIS app's classpath. The Spring Security starters come along,
-#   SecurityConfig does not, so Spring Boot's default chain puts every worker endpoint behind authentication.
-#   protean's readiness probe (GET /__admin/health, no credentials) then gets 401, and every module deploy ends in
-#   "worker health timeout: port N" — while the app itself starts and passes its smokes (measured).
+#   @EnableAutoConfiguration, no component scan) on THIS app's classpath — under `container` isolation, on the
+#   exploded bootJar. The Spring Security starters come along, SecurityConfig does not, so Spring Boot's default
+#   chain puts every worker endpoint behind authentication. protean's readiness probe (GET /__admin/health, no
+#   credentials) then gets 401, and every module deploy ends in "worker health timeout: port N" under `worker`
+#   isolation, "container worker spawn failed" under `container` — while the app itself starts and passes its
+#   smokes (both measured).
 #
 # ★ WHY A WORKER NEEDS NO SPRING SECURITY OF ITS OWN.
 #   - Its control calls (/__admin/deploy, …) are signed: application.yml turns on protean.worker.admin-auth, so
-#     protean generates a secret per run, hands it to each worker, and the worker rejects every unsigned /__admin
-#     call except the health probe with 401 (measured, from another container on the same network too).
+#     protean generates a secret per run (or takes protean.worker.admin-auth.secret when that is set), hands it
+#     to each worker, and the worker rejects every unsigned /__admin call except the health probe with 401
+#     (measured, from another container on the same network too).
 #   - It serves no /platform/** — protean registers the MCP transport and the admin REST only on a non-worker host.
 #   - Module traffic reaches it through the host's reverse proxy, i.e. after the host's own filter chain.
 #

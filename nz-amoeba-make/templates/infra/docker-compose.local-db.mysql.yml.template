@@ -8,6 +8,13 @@
 # Reset (the only way to re-apply the schema — see the initdb caveat at the bottom):
 #   docker compose -f docker-compose.yml -f docker-compose.local-db.yml down -v
 #
+# [jdbc module-store] GENERATOR: with protean.module-store.backend=jdbc this database holds the deployed modules.
+#   Write the Reset line as "Reset (★ also discards every deployed module — the jdbc module-store keeps them in
+#   this database):" — with data access as well, keep the original parenthetical and add that clause after a
+#   semicolon. Replace the paragraph under the app's depends_on "Long form" line with: "The app needs this
+#   database at startup: the jdbc module-store opens its pool then and stops the app with `Failed to obtain JDBC
+#   Connection` when it cannot connect, so service_healthy is required here." Then delete this note.
+#
 # ─────────────────────────────────────────────────────────────────────
 # ★ WHY A SEPARATE FILE RATHER THAN `profiles: [local-db]`
 #
@@ -81,14 +88,9 @@ services:
       #     create mountpoint for /docker-entrypoint-initdb.d/01-... : read-only file system
       #   Dropping :ro starts, but litters the host's ./init with empty files. The numeric prefix is the
       #   execution order (alphabetical):
-      #   - ./sql/items.sql:/docker-entrypoint-initdb.d/01-items.sql:ro
-      #
-      # [OPTIONAL auto-provision] GENERATOR: when protean.worker.db.auto-provision=true, UNCOMMENT the line below
-      #   (and emit init/00-provision-admin.sql). Without it the admin account application.yml names is never
-      #   created in this sidecar, and the first scope provisioning fails on the database login. Otherwise
-      #   delete this paragraph. It is a single-file bind, so the rule above holds — but a workspace bind does
-      #   not resolve on the containerised self-hosted runner (see .github/runner/docker-compose.yml).
-      # - ./init/00-provision-admin.sql:/docker-entrypoint-initdb.d/00-provision-admin.sql:ro
+      #   GENERATOR: when this DataSource only backs the jdbc module-store (no init/01-schema.sql is written),
+      #   end the sentence above at "empty files." and delete the example line below with this note.
+      #   - ./init/01-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
 
     healthcheck:
       # mysqladmin ping over TCP (-h 127.0.0.1), not the socket — and that matters: the temporary server during

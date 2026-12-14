@@ -103,9 +103,10 @@ ENV SERVER_PORT={{PORT}} \
 #
 # [OPTIONAL secured MCP] GENERATOR: delete this paragraph when MCP OAuth was not selected.
 # ★ OAUTH_ISSUER_URI gets no default ON PURPOSE. This app is a Resource Server: the value is the EXTERNAL
-#   Authorization Server's issuer identifier, which only the operator knows. Unset → SecurityConfig refuses to
-#   start, which is the correct behaviour for an RCE surface. A WRONG value starts perfectly and 401s every
-#   request — see docs/docker.md.
+#   Authorization Server's issuer identifier, which only the operator knows. Unset → Spring Boot refuses to
+#   start (the placeholder cannot be resolved); empty or malformed → SecurityConfig's constructor refuses. That
+#   is the correct behaviour for an RCE surface. A WRONG value starts perfectly and 401s every request — see
+#   docs/docker.md.
 
 EXPOSE {{PORT}}
 VOLUME ["/var/lib/protean/modules"]

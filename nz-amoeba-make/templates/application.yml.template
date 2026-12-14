@@ -54,7 +54,7 @@ protean:
   module-store:
     # GENERATOR: keep this line for the filesystem backend (it is a value the user did not choose — list it in the
     # step 8 echo); with backend=jdbc write `backend: jdbc` instead and drop `dir`.
-    dir: ${java.io.tmpdir}/protean-{{NAME}}-sample   # durable store; restored via reconcile on restart
+    dir: ${java.io.tmpdir}/protean-{{NAME}}-sample   # survives an app restart (reconcile restores it); the OS may clear tmpdir
   bridge:
     # ★ ALWAYS ON, whatever was selected. protean registers POST /__bridge/invoke (a reflective call into any
     #   host bean) on every non-worker host, and its guard loads only with this key (library default: false).
@@ -83,7 +83,8 @@ protean:
   #     #
   #     # The fallbacks are load-bearing: protean registers the metadata endpoint under
   #     # @ConditionalOnProperty(name = "protean.mcp.authorization.resource"), so an empty value makes discovery
-  #     # SILENTLY DISAPPEAR rather than fail loudly. Keep a fallback on every placeholder here.
+  #     # SILENTLY DISAPPEAR rather than fail loudly. Keep a fallback on every placeholder in `resource`
+  #     # (authorization-servers' ${OAUTH_ISSUER_URI} deliberately has none — the issuer has no safe default).
   #     #
   #     # LIMITATION: the scheme is fixed to http. Behind TLS termination this advertises http:// and a client that
   #     # string-compares the resource identifier will reject it — switch to https (or add a SERVER_SCHEME

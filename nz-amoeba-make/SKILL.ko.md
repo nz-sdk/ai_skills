@@ -783,7 +783,8 @@ infra 가 선택을 따르게 하는 셋:
     `NAME: ${NAME:?set NAME in .env}`, `.env.example` 에서는 빈 `NAME=`, `deploy.yml` 에서는
     `echo "NAME=${{ secrets.NAME }}" >> .env` 와 `required="$required NAME"` 한 쌍이다. `ci.yml` 에는 필요 없다:
     그 스모크는 모듈을 배포하지 않고, protean 은 이 값들을 그때에만 읽는다.
-    `[existing server]` — `{{HAS_DB_EXTERNAL}}` 가 true 면 `DB_PORT` 도 `DB_HOST` 처럼 fallback 이 없다:
+    `[existing server]` — `{{HAS_DB_EXTERNAL}}` 가 true 이고 DataSource 가 mysql / postgresql 이면(직접 입력한
+    `other` 벤더에는 바꿀 `DB_PORT` 줄이 없다) `DB_PORT` 도 `DB_HOST` 처럼 fallback 이 없다:
     `.env.example` 에서 비우고, compose 에서 `:?`, `docs/docker.md` 에서 `none` / 필수, `docs/secrets.md` 에 행을
     더한다(`deploy.yml` 은 대신 실행 시점에 `DB_EXTERNAL` 을 읽는다).
     `[existing provisioning server]` — auto-provision 이 기존 서버면 `docker-compose.db.yml` 도 admin 비밀번호
@@ -804,8 +805,9 @@ infra 가 선택을 따르게 하는 셋:
     틀린 말이 된다: store 가 기동 시 풀을 열고, `DB_*` 가 틀리거나 없으면 앱이 `Failed to obtain JDBC
     Connection` 으로 멈춘다(실측). (b) "module-store 볼륨에 배포된 모듈이 있다 / `down -v` 는 배포된 모듈을
     전부 폐기한다"도 틀린 말이 된다: 모듈은 데이터베이스에 있다. 볼륨 · 이미지의 `PROTEAN_MODULESTORE_DIR` ·
-    마운트는 그대로 두고(inert 이고, store 를 되돌릴 수 있게 해 준다) 문장만 고친다. `docs/docker.md` 와
-    `docs/secrets.md` 에는 문구를 담은 `[jdbc module-store]` 주석이 있다. 그 밖의 파일에서는 "the jdbc
+    마운트는 그대로 두고(inert 이고, store 를 되돌릴 수 있게 해 준다) 문장만 고친다. `docs/docker.md` ·
+    `docs/secrets.md` · `docker-compose.local-db.<vendor>.yml` 오버레이에는 문구를 담은 `[jdbc module-store]`
+    주석이 있다. 그 밖의 파일에서는 "the jdbc
     module-store connects at startup, so a wrong or missing value stops the app" 와 "unused with the jdbc
     module-store — modules are kept in the database" 로 쓴다. (c) store 의 DataSource 가 유일한 DataSource 면(데이터
     접근 없음) "스키마는 사람이 적용한다 / DDL 을 실행하는 도구가 없다 / 모듈 스키마를 직접 적용하라"는 그 DB 에
@@ -880,9 +882,9 @@ infra 가 선택을 따르게 하는 셋:
   저장소에 보이는 비밀번호로 계정이 만들어지지 않는다. GRANT 를 직접 지어내지 말고 limits 를 줄이지도 말 것 — 성립하지 않는 부분까지 포함해 실측한
   내용이다. 10 단계는 이 파일을 가리키고 warning(공유 인스턴스: limits)을 세션에도 출력한다. custom dialect 는
   파일을 받지 않는다(그것을 위한 문장이 없다). 대상 DB 에 존재하지 않는 admin 자격증명을 절대 남기지 말 것.
-  이 프로젝트가 sidecar 오버레이도 쓴다면(자기 docker DataSource 가 있을 때) 그 오버레이에는 `init/` 마운트가
-  없다: 그 파일의 `[OPTIONAL auto-provision]` 단일 파일 마운트 줄의 주석을 푼다. 그러지 않으면 계정이 거기에
-  만들어지지 않는다.
+  sidecar 오버레이에는 프로비저닝 admin 이 없다: docker 프로비저닝 DB 가 있으면 오버레이를 쓰지 않고(위
+  「DB infra」), 기존 프로비저닝 서버면 계정은 그 서버에 `db/provision-admin.sql` 로 만든다 — 그때 곁의
+  오버레이는 jdbc module-store 만 맡는다.
 - **scope seed + 배포 안내 (auto-provision)** — `application.yml` 의 `protean.worker.db.scopes` 에 최소 하나의
   seed scope(예: `[default]`)를 설정해, 모듈이 바인딩할 ACTIVE scope 가 있게 한다. README 의 배포 절에는
   모든 모듈 배포가 seed 된/ACTIVE scope 를 지목하는 **`scope`** 를 반드시 넘겨야 한다는 점(deploy-arg /
@@ -1026,8 +1028,10 @@ Docker 도 필요 없다. 그래서 실패는 기계 탓이 아니라 생성물 
   `/platform/**` REST 는 포트에 닿는 누구에게나 열려 있다고 말한다. README 의 REST 배포 명령(`curl -s -X POST
   localhost:{{PORT}}/platform/modules …`)을 이 로컬 데모에서 모듈이 도는 것을 보는 방법으로 출력한다.
   `tools/list` 는 정책이 판정하는 동작이 아니라 그대로 답한다(실측).
-- (기존 서버 · other 의 DataSource) 4 · 7단계에서 입력한 값으로 `export DB_HOST=… DB_PORT=… DB_USER=…` 줄과, 값은
-  사용자에게 맡긴 `export DB_PASSWORD=<…>`. (`{{SECRET_ENVS}}` 가 비지 않음) 이름마다 `export <NAME>=<…>` 한 줄 —
+- (기존 서버 · other 의 DataSource) 4 · 7단계에서 입력한 값으로 `export DB_HOST=… DB_PORT=… DB_USER=…` 줄 — 직접
+  입력한 "other" 벤더는 `DB_USER` 만(JDBC URL 을 통째로 `application.yml` 에 쓰므로 `DB_HOST` · `DB_PORT` 를 읽지
+  않는다) — 과, 값은 사용자에게 맡긴 `export DB_PASSWORD=<…>`. (`{{SECRET_ENVS}}` 가 비지 않음) 이름마다
+  `export <NAME>=<…>` 한 줄 —
   설정하지 않으면 Spring 이 `${…}` 문자열을 그대로 비밀값으로 넘기고, `./setup.sh` 는 그 자리에서 멈춘다.
   README 의 「Run the server」도 같은 말을 한다.
 - (기존 서버의 auto-provision) `db/provision-admin.sql` 을 가리킨다 — 첫 배포 전에 DBA 가 한 번 실행한다(방법은

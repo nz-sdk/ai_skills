@@ -33,7 +33,7 @@ DB_COMPOSE_FILE="{{DB_COMPOSE_FILE}}"
 DB_PORT_DEFAULT="{{DB_PORT_DEFAULT}}" # the vendor's port (db-vendors.yaml default_port); empty when no server DB
 HAS_DB_EXTERNAL="{{HAS_DB_EXTERNAL}}" # true | false — the app's DataSource is an ALREADY-RUNNING server (existing/other)
 PROVISION_DB_EXTERNAL="{{PROVISION_DB_EXTERNAL}}" # true | false — auto-provision on an ALREADY-RUNNING mysql / postgresql server
-DB_NAME="{{DB}}"                    # the database in application.yml's JDBC URL; for a provisioning-only docker DB just the compose database (only the external-DB check reads this)
+DB_NAME="{{DB}}"                    # the database in application.yml's JDBC URL; for a provisioning-only docker DB just the compose database; unused with no database at all (only the external-DB check reads this)
 ISOLATION="{{ISOLATION}}"          # in-process | worker | container
 WORKER_RUNTIME="{{WORKER_RUNTIME}}"          # embed | sidecar — protean.worker.runtime (embed for in-process)
 SIDECAR_JAR="{{SIDECAR_JAR}}"                # protean.worker.sidecar.jar   (empty when unset)
@@ -101,8 +101,10 @@ fi
 # bound by the @ConfigurationProperties Binder, which leaves an unresolved ${...} in place as a literal string
 # (ignoreUnresolvablePlaceholders=true), and Hikari connects lazily — nothing probes the database at startup. So
 # the app comes up with a banner and a green log, and the first module to touch the DB fails. This check and
-# docker-compose.yml's `:?` guard are the only early warnings that exist; docker-compose.app.yml.template's
-# comment names this check, so do not delete one without the other.
+# docker-compose.yml's `:?` guard are the only early warnings that exist.
+# GENERATOR: with no deployment infra (infra none) there is no app compose file — end the paragraph with "This
+# check is the only early warning that exists." instead. Delete this note either way. (For the skill's
+# maintainers: docker-compose.app.yml.template's comment names this check — change one, change the other.)
 if [ "${HAS_DB_EXTERNAL}" = "true" ]; then
   if [ -z "${DB_PASSWORD:-}" ]; then
     err "DB_PASSWORD is not set, and application.yml has no fallback for it on an existing-server deployment (the
@@ -266,6 +268,8 @@ if [ "${HAS_DB_DOCKER}" = "true" ]; then
   log "Starting the database (docker compose -f ${DB_COMPOSE_FILE} up -d --wait)"
   # This is the HOST-RUN path. A container path that brings its own database sidecar publishes the same host
   # port, so run one or the other, not both.
+  # GENERATOR: keep the two lines above only when docker-compose.local-db.yml is written (that is the sidecar
+  # they mean); otherwise delete them with this note.
   docker compose -f "${DB_COMPOSE_FILE}" up -d --wait
 fi
 

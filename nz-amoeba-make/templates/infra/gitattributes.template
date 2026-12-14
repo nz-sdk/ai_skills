@@ -29,3 +29,5 @@ gradlew.bat     text eol=crlf
 #       git update-index --chmod=+x gradlew setup.sh
 #   Verify:  git ls-files -s gradlew   → must read 100755
 #   (The workflow and the Dockerfile also chmod +x as a second line of defence.)
+#   GENERATOR: at infra `container` (no workflows) write "a Linux checkout" for "a CI checkout" above and the
+#   parenthesis as "(The Dockerfile also runs chmod +x as a second line of defence.)", then delete this note.

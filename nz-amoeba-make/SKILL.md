@@ -6,7 +6,7 @@ compatibility:
   agents:
     - claude
 metadata:
-  version: 0.5.3
+  version: 0.5.4
 ---
 
 # Amoeba Maker
@@ -787,7 +787,8 @@ Engine:
     that is `NAME: ${NAME:?set NAME in .env}`; in `.env.example` an empty `NAME=`; in `deploy.yml` the pair
     `echo "NAME=${{ secrets.NAME }}" >> .env` and `required="$required NAME"`. `ci.yml` needs none of them: its
     smokes never deploy a module, and protean reads these values only then.
-    `[existing server]` — with `{{HAS_DB_EXTERNAL}}` true `DB_PORT` loses its fallback, like `DB_HOST`: empty in
+    `[existing server]` — with `{{HAS_DB_EXTERNAL}}` true and a mysql / postgresql DataSource (a typed `other`
+    vendor has no `DB_PORT` line to change) `DB_PORT` loses its fallback, like `DB_HOST`: empty in
     `.env.example`, `:?` in compose, `none` / required in `docs/docker.md` and a row in `docs/secrets.md`
     (`deploy.yml` reads `DB_EXTERNAL` at run time instead).
     `[existing provisioning server]` — with auto-provision on an existing server there is no
@@ -809,9 +810,10 @@ Engine:
     `Failed to obtain JDBC Connection` (measured). (b) "the module-store volume holds the deployed modules /
     `down -v` discards every deployed module" is false: they live in the database. Keep the volume, the
     image's `PROTEAN_MODULESTORE_DIR` and the mount (inert, and they let the store be switched back) and
-    reword the sentences. `docs/docker.md` and `docs/secrets.md` carry `[jdbc module-store]` notes with the
-    wording; elsewhere write "the jdbc module-store connects at startup, so a wrong or missing value stops the
-    app" and "unused with the jdbc module-store — modules are kept in the database". (c) When the store's
+    reword the sentences. `docs/docker.md`, `docs/secrets.md` and the `docker-compose.local-db.<vendor>.yml`
+    overlays carry `[jdbc module-store]` notes with the wording; elsewhere write "the jdbc module-store connects
+    at startup, so a wrong or missing value stops the app" and "unused with the jdbc module-store — modules are
+    kept in the database". (c) When the store's
     DataSource is the only one (no data access), "its schema is applied by a human / no tool runs DDL / apply a
     module's schema yourself" is false for it: no module uses that database, and protean creates its store
     tables at startup. Write "protean creates its module-store tables at startup — nothing to apply by hand";
@@ -891,9 +893,9 @@ Engine:
   they are what was measured, including the parts that do not hold. Step 10 points at the file and prints the
   warning (shared instance: the limits) in the session as well. A custom dialect gets no file (there are no
   statements for it). Never leave admin creds that don't exist on the target DB.
-  If this project also writes a sidecar overlay (a docker DataSource of its own), that overlay has no `init/`
-  mount: uncomment its `[OPTIONAL auto-provision]` single-file mount line, or the account is never created
-  there.
+  A sidecar overlay never carries the provisioning admin: with a docker provisioning DB no overlay is written
+  ("DB infra" above), and with an existing provisioning server the account is created there, by
+  `db/provision-admin.sql` — an overlay next to it only serves the jdbc module-store.
 - **scope seed + deploy guidance (auto-provision)** — set `protean.worker.db.scopes` in `application.yml` to at
   least one seed scope (e.g. `[default]`) so modules have an ACTIVE scope to bind to. In the README's deploy
   section, show that every module deploy MUST pass a **`scope`** (deploy-arg / `module.yaml` `scope:`) naming a
@@ -1043,7 +1045,9 @@ every command byte-for-byte** — a translated or "tidied" command is one the us
   (`curl -s -X POST localhost:{{PORT}}/platform/modules …`) as the way to watch a module run in this local demo;
   `tools/list` still answers — it is not an action the policy decides (measured).
 - (existing / other server DataSource) the `export DB_HOST=… DB_PORT=… DB_USER=…` lines with the values typed
-  in step 4 or 7, and `export DB_PASSWORD=<…>` with the value left to the user. (`{{SECRET_ENVS}}` non-empty)
+  in step 4 or 7 — for a typed "other" vendor `DB_USER` alone (its JDBC URL is written whole into
+  `application.yml`, which reads no `DB_HOST` / `DB_PORT`) — and `export DB_PASSWORD=<…>` with the value left to
+  the user. (`{{SECRET_ENVS}}` non-empty)
   one `export <NAME>=<…>` per name — unset, Spring passes the literal `${…}` on as the secret, and `./setup.sh`
   stops on it. The README's "Run the server" says the same.
 - (auto-provision on an existing server) point at `db/provision-admin.sql` — a DBA runs it once before the first

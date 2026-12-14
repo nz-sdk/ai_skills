@@ -7,11 +7,13 @@
 -- ★ WHY *.* AND WHY THAT MEANS "THIS INSTANCE ONLY". protean names each scope database and its account after the
 -- scope itself (no prefix) and grants the scope account ALL on it, so the admin must hold every database-level
 -- privilege on any database name a scope could take. That makes it able to read and change EVERY schema on the
--- instance. Fine for this throwaway docker database; on a real server use an instance that exists for provisioning only
--- (db-vendors.yaml `provision_admin`, which also carries the shared-instance fallback).
+-- instance. Fine for this throwaway docker database; on a real server use an instance that exists for provisioning
+-- only.
 -- ★ WHY A LIST AND NOT `ALL`. These are the database-level privileges plus CREATE USER — exactly what protean's
 -- six statements need (measured on MySQL 8.4). ALL would add SHUTDOWN, FILE, the SET GLOBAL family and every
--- dynamic privilege, none of which provisioning uses. Keep this list identical to `provision_admin.mysql.statements`.
+-- dynamic privilege, none of which provisioning uses.
+-- GENERATOR: delete these two lines. (For the skill's maintainers: keep the GRANT list identical to db-vendors.yaml
+-- `provision_admin.mysql.statements`, which also carries the shared-instance fallback.)
 -- The password below is the generated throwaway that application.yml carries as the
 -- ${WORKER_DB_ADMIN_PASSWORD:...} fallback.
 CREATE USER IF NOT EXISTS '{{ADMIN_USER}}'@'%' IDENTIFIED BY '{{ADMIN_PW}}';

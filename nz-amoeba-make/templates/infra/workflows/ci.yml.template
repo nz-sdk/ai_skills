@@ -110,7 +110,7 @@ jobs:
   # ★ A job-scoped network is created by hand rather than using `services:`, and neither `--network host` nor
   #   `curl localhost` appears. Why:
   #
-  #   The self-hosted runner runs as a container (myoung34/github-runner) with docker.sock mounted. Containers
+  #   A self-hosted runner normally runs as a container (myoung34/github-runner) with docker.sock mounted. Containers
   #   created from there are SIBLINGS of the runner, not children, so their ports open on the Docker host —
   #   which is not the runner container's localhost. `services:` port mapping and `--network host` both assume
   #   "the runner's localhost == the Docker host" and break here.

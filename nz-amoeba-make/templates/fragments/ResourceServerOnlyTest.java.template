@@ -220,7 +220,10 @@ class ResourceServerOnlyTest {
                     path + " must be refused before it reaches protean's controller, got: "
                             + res.getStatusCode().value() + " / " + res.getBody());
             String body = res.getBody() == null ? "" : res.getBody();
-            assertTrue(!body.contains(System.getProperty("java.version")) && !body.contains("at org."),
+            // A leak carries the value as a JSON string ({"result":"21",...}), so look for it quoted. Unquoted,
+            // a java.version of "21" also matches the error body's own timestamp (".821+00:00") and fails at random.
+            String leaked = "\"" + System.getProperty("java.version") + "\"";
+            assertTrue(!body.contains(leaked) && !body.contains("at org."),
                     "the response leaked a property or a stack trace: " + body);
         }
     }

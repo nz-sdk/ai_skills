@@ -6,7 +6,7 @@ compatibility:
   agents:
     - claude
 metadata:
-  version: 0.5.7
+  version: 0.5.8
 ---
 
 # Amoeba Maker
@@ -127,7 +127,9 @@ Drive from `reference/db-vendors.yaml`:
      `sslmode=require` encrypts but does not verify the server's certificate, so with a CA available the operator
      should move to `VERIFY_CA` / `VERIFY_IDENTITY` (MySQL) or `verify-full` plus `sslrootcert` (PostgreSQL). With
      `url_existing_no_tls` the README says the connection is unencrypted (PostgreSQL: unless the server offers TLS).
-   - `h2` (embedded): ask `mem` or `file` — no server, no docker; write `src/main/resources/schema.sql`.
+   - `h2` (embedded): ask `mem` or `file` — no server, no docker; write `src/main/resources/schema.sql`, and in
+     `file` mode `spring.sql.init.mode: always` too — Boot runs the script by itself only for an in-memory
+     database, so a file database starts without its table and says nothing (measured; `db-vendors.yaml` h2).
    - other: user *types* driver Maven coordinate, driver-class-name, JDBC URL, user — datasource + driver
      dep only, no compose.
 
@@ -838,9 +840,22 @@ Engine:
     "Check the provisioning database is up" step and `docs/ci-cd.md`'s "Before the first deploy");
     `<<secret-envs>>` — one line per name in `{{SECRET_ENVS}}` other than `WORKER_DB_ADMIN_PASSWORD`, so a
     secret the host path checks in `setup.sh` is also required on the container path. In the compose file
-    that is `NAME: ${NAME:?set NAME in .env}`; in `.env.example` an empty `NAME=`; in `deploy.yml` the pair
-    `echo "NAME=${{ secrets.NAME }}" >> .env` and `required="$required NAME"`. `ci.yml` needs none of them: its
-    smokes never deploy a module, and protean reads these values only then.
+    that is `NAME: ${NAME:?set NAME in .env}`; in `.env.example` an empty `NAME=`; in `deploy.yml` the job
+    `env:` line `NAME: ${{ secrets.NAME }}` and `required_secrets="$required_secrets NAME"` — never a line in
+    `.env`, which passes the value through the shell and compose's `.env` parser (`$`, backticks, quotes and
+    surrounding spaces change; measured); a row in `docs/docker.md` and `docs/secrets.md`. `ci.yml` needs none of
+    them: its smokes never deploy a module, and protean reads these values only then.
+    `<<callback-envs>>` — one line per environment variable `amoeba.deploy-callback.headers` references
+    (`PRIVATE-TOKEN: ${GITLAB_TOKEN:}` names `GITLAB_TOKEN`), with no `:?` anywhere: the webhook fails open, and a
+    missing token must not stop the container. Unset, the header goes out empty (measured: the call arrives and
+    `callbackStatus` reads `sent (HTTP 200)` when the endpoint takes it); an endpoint that refuses it shows up as
+    `callbackStatus`. compose `NAME: ${NAME:-}`, `.env.example` an empty `NAME=`, `deploy.yml` the job `env:` line
+    only (not required), a row in `docs/docker.md`, and at `full` one in `docs/secrets.md`'s Actions table.
+    `[h2 file ONLY]` — with an h2 DataSource in `file` mode (data access, or the jdbc module-store's own) the
+    file under `/app/data` gets a named volume: the mount and the volume in compose, `/app/data` in the
+    Dockerfile's `mkdir` (a named volume takes its mount point's ownership from the image), a row in
+    `docs/docker.md`'s "Volumes". Without it the database lives in the container's own layer, and every recreate
+    — `down`, an `up --build` — loses it, jdbc-stored modules included.
     `[existing server]` — with `{{HAS_DB_EXTERNAL}}` true and a mysql / postgresql DataSource (a typed `other`
     vendor has no `DB_PORT` line to change) `DB_PORT` loses its fallback, like `DB_HOST`: empty in
     `.env.example`, `:?` in compose, `none` / required in `docs/docker.md` and a row in `docs/secrets.md`
@@ -975,8 +990,9 @@ Engine:
 - **wrapper** — provision with `gradle wrapper --gradle-version 8.14.5` in the new dir (or copy an existing one).
 - **`settings.gradle`** (always) — from `templates/settings.gradle.template`. Easy to forget because nothing else
   references it, and the cost is not just `rootProject.name`: it carries the **foojay toolchain resolver**, which
-  is what provisions JDK 21 on a machine that does not have one. Omit it and `setup.sh`'s JDK 21 preflight fails
-  on exactly the fresh-clone case the resolver exists for.
+  is what provisions JDK 21 on a machine that does not have one. `setup.sh` lets an older JDK through with a
+  warning on the strength of it (measured: a JDK 17 machine builds, runs and deploys a module); omit it and that
+  machine fails at the first `./gradlew` call instead.
 - **README.md** (from template — list the selected capabilities), **`.gitignore`**, **`Application.java`**.
   The README template is written for the fullest selection; its comments mark what to drop or reword
   (`[OPTIONAL docker DB]`, the five RCE warnings, `[MCP ONLY]`, `[REST deploy]`, `[signature ONLY]`,
@@ -996,7 +1012,9 @@ Engine:
   installed (the README's method); if only this skill's folder was copied and the file is absent, say so and
   skip the copy rather than writing one from memory.
 - **setup.sh** (always — the FINAL artifact) — from `templates/setup.sh.template`, `chmod +x`. A Linux/Ubuntu
-  install-and-run script for this exact configuration: preflight (JDK 21 via javac, gradlew, protean jar in
+  install-and-run script for this exact configuration: preflight (a JDK — none or a JRE stops it, one older than
+  21 is a warning because the toolchain downloads 21; JRE 21 is refused because `run`'s launcher would pick it and
+  modules then fail with `no system JavaCompiler`, measured — gradlew, protean jar in
   mavenLocal when SNAPSHOT, Docker daemon + compose when a docker DB, sidecar artifact when
   `worker.runtime=sidecar`, free port) → `docker compose -f {{DB_COMPOSE_FILE}} up -d --wait` (if docker DB) →
   `./gradlew run`. Fill `{{DB_COMPOSE_FILE}}` and `{{DB_PORT_DEFAULT}}` (above),
@@ -1124,7 +1142,7 @@ every command byte-for-byte** — a translated or "tidied" command is one the us
   `.gitattributes` cannot fix (step 9).
 - **(step 6 ≥ `container`) the container path**, printed as its own short block:
   ```
-  cp .env.example .env          # fill in the required values — OAUTH_ISSUER_URI has no default
+  cp .env.example .env          # <the values this configuration requires, or: nothing is required here>
   docker compose up -d --build
   docker compose ps             # wait for STATUS to read (healthy)
   ```
@@ -1132,9 +1150,11 @@ every command byte-for-byte** — a translated or "tidied" command is one the us
   `docker compose -f docker-compose.yml -f docker-compose.local-db.yml up -d --build`.
   With a docker provisioning DB, first `docker compose -f docker-compose.db.yml up -d --wait` (the app joins
   its network).
-  Say that `down` keeps the module-store volume and `down -v` discards every deployed module — except with the
-  jdbc module-store, where the modules are in the database and `down -v` on the database's compose file is
-  what loses them.
+  Name in the `cp` comment what `.env` must carry here (MCP OAuth: `OAUTH_ISSUER_URI`, which has no default;
+  a server DB's password; the secret envs) — with none of them, say nothing is required. Say that `down` keeps
+  the module-store volume and `down -v` discards every deployed module — except with the jdbc module-store,
+  where the modules are in the database: `down -v` on the database's compose file loses them, with an H2 file
+  the app's own `down -v` (its h2-data volume), with H2 mem every restart, and an existing server keeps them.
 - **(step 6 = `full`) what a human must do before CI can work** — this is setup, not verification, so print it
   as a checklist rather than as commands to paste blindly: register the runner
   (`cd .github/runner && cp .env.example .env && docker compose up -d`); add the Actions

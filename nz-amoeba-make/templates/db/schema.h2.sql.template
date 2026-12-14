@@ -1,5 +1,6 @@
--- Written to src/main/resources/schema.sql. Spring Boot auto-runs this against an EMBEDDED datasource (H2) at
--- startup — no server, no docker. (For mem mode the schema is recreated every boot; for file mode it persists.)
+-- Written to src/main/resources/schema.sql. Spring Boot runs it at startup — no server, no docker. By itself only
+-- for an in-memory database: the file-mode URL needs spring.sql.init.mode: always in application.yml, or the app
+-- starts without this table. (mem: recreated every boot; file: persists, and IF NOT EXISTS makes a rerun harmless.)
 
 CREATE TABLE IF NOT EXISTS items (
     id         BIGINT       NOT NULL AUTO_INCREMENT,

@@ -1265,8 +1265,10 @@ capabilities:
         note: >-
           ★ NEVER WRITE A SECRET INTO application.yml. Reference the environment instead —
           `PRIVATE-TOKEN: ${GITLAB_TOKEN:}` — and pass it through docker-compose WITHOUT a `:?` guard: a missing
-          token must not stop the container, it must show up as `callbackStatus`. Guarding it would trade a
-          reported non-event for a container that refuses to start, which contradicts fail-open.
+          token must not stop the container. Unset, the header goes out EMPTY (measured: the call still arrives,
+          and `callbackStatus` reads `sent (HTTP 200)` when the endpoint accepts it); an endpoint that refuses it
+          shows up as `callbackStatus`. Guarding it would trade that for a container that refuses to start, which
+          contradicts fail-open.
       - key: amoeba.deploy-callback.body-template
         type: string
         default: ""

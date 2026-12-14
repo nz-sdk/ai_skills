@@ -184,7 +184,13 @@ if [ "${WORKER_RUNTIME}" = "sidecar" ]; then
     [ -f "${SIDECAR_JAR}" ] || err "sidecar jar not found: ${SIDECAR_JAR} — use the flat '-worker' uber-jar (shadow plugin or the published -worker classifier artifact); a Boot fat jar will not work."
     echo "  sidecar jar: ${SIDECAR_JAR} OK"
     if [ -n "${SIDECAR_SHARED_API}" ]; then
-      [ -f "${SIDECAR_SHARED_API}" ] || err "sidecar shared-api jar not found: ${SIDECAR_SHARED_API}"
+      # protean appends the value to the worker's -cp after the platform path separator, so it may list several
+      # jars (this app's support package and the swagger jar, typically): ':'-joined, ';'-joined on Windows.
+      case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) CP_SEP=';' ;; *) CP_SEP=':' ;; esac
+      IFS="${CP_SEP}" read -r -a SHARED_API_JARS <<< "${SIDECAR_SHARED_API}"
+      for jar in "${SHARED_API_JARS[@]}"; do
+        [ -f "${jar}" ] || err "sidecar shared-api jar not found: ${jar}"
+      done
       echo "  sidecar shared-api: ${SIDECAR_SHARED_API} OK"
     fi
   fi
@@ -192,7 +198,7 @@ fi
 
 # Container isolation track (embed runtime) — modules run in one hardened Docker container each; the runtime
 # explodes the host bootJar (a literal build/libs/*-boot.jar). Build it up front so 'gradle bootJar' has run before
-# the first deploy. Under runtime=sidecar the image bundles app + shared-api, so no bootJar is needed.
+# the first deploy. Under runtime=sidecar the workers run the sidecar image instead, so no bootJar is needed.
 if [ "${ISOLATION}" = "container" ] && [ "${WORKER_RUNTIME}" != "sidecar" ]; then
   log "Building the worker bootJar for container isolation (./gradlew bootJar)"
   ./gradlew bootJar --console=plain

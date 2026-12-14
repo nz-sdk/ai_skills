@@ -157,7 +157,7 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 // (1) MCP transport — coarse gate only; ExampleAuthorizer decides per action.
                 .requestMatchers("/platform/mcp", "/platform/mcp/**").hasAnyAuthority(READ, WRITE, ADMIN)
-                // (2) admin REST reads — /platform/modules, /platform/trace/*, /platform/runtimes, ...
+                // (2) admin REST reads — /platform/modules, /platform/traces, /platform/runtimes, ...
                 .requestMatchers(HttpMethod.GET, "/platform/**").hasAnyAuthority(READ, WRITE)
                 // (3) EVERY admin REST write — modules, config, shared libs, scopes. This path bypasses
                 // ModuleActionAuthorizer entirely (see the header), so it takes mcp.admin: the scope ExampleAuthorizer
@@ -202,13 +202,15 @@ public class SecurityConfig {
      * {@code BridgeController} ({@code POST /__bridge/invoke}) on every host that is not a worker. It turns the
      * request body into {@code Class.forName} → {@code getBean} → a reflective method call — the worker-to-host RPC
      * of the worker/container isolation modes. Its own guard ({@code BridgeAuthFilter}) loads only with
-     * {@code protean.bridge.auth-enabled=true}, which defaults to false. Left to permitAll it lets ANYONE call any
-     * method of any host bean (e.g. read a secret through {@code Environment}) — measured on a production server
-     * running this same chain. In-process isolation has no worker, so nothing legitimate calls it.
+     * {@code protean.bridge.auth-enabled=true}. protean defaults that to false, and with it false and this rule left
+     * to permitAll ANYONE can call any method of any host bean (e.g. read a secret through {@code Environment}) —
+     * measured on a production server running this same chain. This app's application.yml sets it true, so the
+     * filter answers an unauthenticated call with 401 as well; the deny is the second lock, the one that does not
+     * hang on that single line. In-process isolation has no worker, so nothing legitimate calls it.
      *
-     * <p>When workers DO call the host ({@code protean.worker.rpc-bridge=true}), delete the deny line
-     * AND set {@code protean.bridge.auth-enabled=true} (auth-mode {@code hmac}) in the same change — the bridge must
-     * never be reachable without its own auth.
+     * <p>Workers calling the host ({@code protean.worker.rpc-bridge=true}) cannot pass this rule, and this app was
+     * generated without them. Opening it means replacing the deny with the bridge's own auth (auth-mode
+     * {@code hmac}) and giving the workers a credential for it — one change, designed and tested as such.
      */
     @Bean
     @Order(2)
@@ -218,7 +220,7 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.disable())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                // protean's worker→host RPC bridge — see the Javadoc (rpc-bridge swaps this for bridge auth).
+                // protean's worker→host RPC bridge — see the Javadoc.
                 .requestMatchers("/__bridge/**").denyAll()
                 .anyRequest().permitAll());
 

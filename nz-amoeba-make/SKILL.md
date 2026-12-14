@@ -6,7 +6,7 @@ compatibility:
   agents:
     - claude
 metadata:
-  version: 0.5.6
+  version: 0.5.7
 ---
 
 # Amoeba Maker
@@ -419,21 +419,40 @@ Check, and fix or stop on each:
 - **sidecar worker runtime needs its artifact (per track)** — `protean.worker.runtime=sidecar` replaces the
   bootJar-exploding embed runtime with an external artifact, and the required key differs by isolation mode:
   `worker` (process track) ⇒ **`worker.sidecar.jar`** (a flat `-worker` uber-jar; a Boot fat jar will not work —
-  the release publishes one as the `worker` classifier artifact, so the user need not build it with shadow),
-  `container` ⇒ **`worker.sidecar.image`** (`ghcr.io/htcom-code/protean-worker:<ver>`, e.g. `:0.0.2`). The other
-  key is inert for that track. Protean resolves this at the **first worker spawn (first deploy)**, not at
-  startup — a missing value throws
+  Maven Central carries one as the `worker` classifier, `protean-<ver>-worker.jar`, so the user need not build it
+  with shadow), `container` ⇒ **`worker.sidecar.image`** (`ghcr.io/htcom-code/protean-worker:<ver>`, e.g.
+  `:0.0.2`). The other key is inert for that track. Protean resolves this at the **first worker spawn (first
+  deploy)**, not at startup — a missing value throws
   `IllegalStateException` there, so validate it here and let `setup.sh` re-check it before anything is deployed.
-  `worker.sidecar.shared-api` (process track only) is optional; if set it must be an existing jar. With
-  `runtime=sidecar` + `container`, do **not** scaffold the bootJar step — the image already bundles app +
-  shared-api.
+  `worker.sidecar.shared-api` (process track only) is optional; if set, every jar in it must exist. With
+  `runtime=sidecar` + `container`, do **not** scaffold the bootJar step — the workers run the image, not this app.
+- **a sidecar worker does not see this app** — it compiles a module against its own classpath only. The process
+  track's is `worker.sidecar.jar` plus `worker.sidecar.shared-api`, which protean appends verbatim after the
+  platform path separator (so several jars are `:`-joined, `;`-joined on Windows); the container track's is the
+  image's `/app/*`, and it reads no `shared-api` at all (measured on 0.0.2). So a module that extends
+  `{{PKG}}.support.BaseService` fails to compile at its first deploy — `409`, with the cause in neither the answer
+  nor the host log — and so does one carrying `@Operation` without the swagger jar, which
+  `interface_spec_validator`'s gate-2 rule makes every endpoint module carry. **Warn**, and keep the README's
+  `[sidecar ONLY]` paragraph: process track — a jar of the support package, plus `swagger-annotations` when the
+  module classpath has it, listed in `worker.sidecar.shared-api`; container track — a derived image
+  `FROM <sidecar.image>` that copies the same jars into `/app/` (measured: the stock image fails such a module,
+  the derived one deploys it). **Block** `runtime=sidecar` with deployment infra ≥ `container`: the image this
+  skill builds carries neither the sidecar jar nor the support jar, so no worker of it can start a module.
 - **no conflicts** — e.g. data access / shared beans / library modules with `isolation.mode` = worker/container
   (host beans can't be injected there); a `worker.*`/`bridge.*` value set while isolation is in-process (inert — warn).
   **`protean.bridge.auth-enabled` is the exception — it is never inert.** See the next rule.
 - **the bridge endpoint is never left open** — `protean.bridge.auth-enabled: true` is written for EVERY
   selection (it is in `application.yml.template`; do not ask it, and assert it in `ConfigMatchesSelectionTest`).
   Why: the key's `desc` and `emit` in `protean-options.yaml`. **Block** a configuration that sets it to `false`
-  unless `SecurityConfig` is emitted and still carries its `/__bridge/**` deny.
+  unless `SecurityConfig` is emitted and still carries its `/__bridge/**` deny. **Block** `protean.worker.rpc-bridge`
+  `true` with MCP OAuth under `worker`/`container` isolation: `SecurityConfig`'s deny refuses every worker→host
+  call with 403, and opening that rule needs a credential the workers present to this app's filter chain — a
+  design this skill does not have. Without MCP OAuth there is no `SecurityConfig`, and the bridge's own auth
+  guards it.
+- **the image cannot resolve a local-only protean** — a coordinate on the mavenLocal path (step 2: a `-SNAPSHOT`
+  one, or one the Central probe did not find) with deployment infra ≥ `container`: **block**. The Dockerfile
+  resolves dependencies inside the build stage, which has no `~/.m2`, so the image build fails — and with it
+  `docker compose up --build` and the CI image job. Offer infra `none`, or a coordinate Maven Central serves.
 - **container isolation does not run inside the generated image** — `isolation.mode=container` with deployment
   infra ≥ `container`: **warn**. protean starts each worker with the `docker` CLI, and the image carries neither
   the CLI nor the daemon socket (mounting the socket would make the app equivalent to host root). The image
@@ -708,7 +727,7 @@ Engine:
   - `BaseService` (abstract, empty) and `BaseMapper` (interface, empty) — supertypes a deployed module's service
     and Mapper extend. They must live in the HOST app: a module deploys as source and `RuntimeCompiler` inherits
     `java.class.path`, so a supertype it names has to resolve there. Tell the user to extend them from module
-    sources — and warn that under `worker.runtime=sidecar` this package must be in the curated shared-api jar.
+    sources — and under `worker.runtime=sidecar` say what step 8's "a sidecar worker does not see this app" says.
   - `CommonFilter` (`OncePerRequestFilter`, `@Order(HIGHEST_PRECEDENCE + 20)`) — sits after protean's
     `CorrelationIdFilter`/`RequestTraceFilter` and **before** Spring Security, so it sees every request including
     the ones security rejects, but has no Principal.
@@ -957,12 +976,12 @@ Engine:
 - **README.md** (from template — list the selected capabilities), **`.gitignore`**, **`Application.java`**.
   The README template is written for the fullest selection; its comments mark what to drop or reword
   (`[OPTIONAL docker DB]`, the five RCE warnings, `[MCP ONLY]`, `[REST deploy]`, `[signature ONLY]`,
-  `[approval ONLY]`, `[admin off ONLY]`, `[review ONLY]`, `[auto-provision ONLY]`, `[data_access ONLY]`, the
-  tests-gate sentence, `Layout`, and the per-capability blocks). Apply every one — a section about a database, a
-  gate or a file this project does not have is the most common thing a generated README gets wrong. The
-  "Deploy a module" section has to show a deploy that works in this configuration: step 8's "a module can be
-  deployed" names the path, and the README's markers follow it. Point at it by that title, not by number — the
-  sections are renumbered when there is no docker DB.
+  `[approval ONLY]`, `[admin off ONLY]`, `[review ONLY]`, `[sidecar ONLY]`, `[auto-provision ONLY]`,
+  `[data_access ONLY]`, the tests-gate sentence, `Layout`, and the per-capability blocks). Apply every one — a
+  section about a database, a gate or a file this project does not have is the most common thing a generated
+  README gets wrong. The "Deploy a module" section has to show a deploy that works in this configuration: step
+  8's "a module can be deployed" names the path, and the README's markers follow it. Point at it by that title,
+  not by number — the sections are renumbered when there is no docker DB.
 - **`application-worker.yml`** (MCP OAuth + `worker`/`container` isolation with `worker.runtime=embed`) — from `templates/application-worker.yml.template` into `src/main/resources/`. Step 8,
   "workers do not inherit `SecurityConfig`". The README's Layout line and its Security paragraph
   (`[OPTIONAL worker security-off]`) go with it.

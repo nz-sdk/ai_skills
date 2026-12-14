@@ -40,7 +40,8 @@ RUN sed -i 's/\r$//' gradlew \
 COPY src/ src/
 
 # bootJar only. Tests deliberately do NOT run here: `docker compose up --build` would re-run the whole suite on
-# every start, and a failure unrelated to the image would block it. The test gate is .github/workflows/ci.yml.
+# every start, and a failure unrelated to the image would block it. Run them with `./gradlew build` before an image
+# is built — in CI, where this project has a workflow under .github/workflows/, that workflow does it.
 RUN ./gradlew --no-daemon --console=plain bootJar
 
 # fat jar → flat classpath layout. Result: /layout/{BOOT-INF/classes,BOOT-INF/lib,META-INF,org}

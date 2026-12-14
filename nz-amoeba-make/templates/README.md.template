@@ -582,6 +582,31 @@ Both are empty. They exist so a cross-cutting concern can be added in one file l
 instead of requiring an edit to each module that was already deployed. The Controller extends nothing — its seam
 is `CommonInterceptor`, which already sees module routes.
 
+<!-- [sidecar ONLY] GENERATOR: keep this part only with protean.worker.runtime=sidecar. Keep the bullet of the
+     selected isolation mode and delete the other. Name the swagger-annotations jar only when the module classpath
+     carries it (always with interface_spec_validator); otherwise say "the support jar" alone. -->
+**A sidecar worker does not see this app's classes.** It compiles a module against its own classpath, so a module
+that extends `BaseService` — or carries `@Operation` — fails to compile at its first deploy: a `409` whose cause is
+in neither the answer nor this app's log. Put a jar of the support package, and the swagger-annotations jar, where
+the worker looks:
+
+```bash
+./gradlew classes
+jar cf build/support.jar -C build/classes/java/main {{PKG_PATH}}/support
+find ~/.gradle/caches -name 'swagger-annotations-*.jar'      # the jar the module classpath resolved
+```
+
+- `worker` isolation: list both in `protean.worker.sidecar.shared-api`. protean appends the value to the worker's
+  classpath, so join them with `:` (`;` on Windows).
+- `container` isolation: the worker image reads only its own `/app/*` — `shared-api` is ignored there. Build an
+  image from it with the jars added, and point `protean.worker.sidecar.image` at it:
+
+  ```dockerfile
+  FROM <the image protean.worker.sidecar.image names now>
+  COPY support.jar swagger-annotations-<version>.jar /app/
+  ```
+<!-- [/sidecar ONLY] -->
+
 <!-- [data_access ONLY] GENERATOR: drop everything from here to [/data_access ONLY] when the project has no data
      access — there is no host DataSource and no transaction to speak of. Inside it, drop the part marked
      [interface_spec_validator ONLY] when that capability was not selected: it describes the generated skeleton. -->
